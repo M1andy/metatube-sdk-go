@@ -40,3 +40,12 @@ func WithFingerprintMode(mode fingerprint.Mode) Option {
 		e.fingerprintMode = mode
 	}
 }
+
+// WithActorNameNormalization enables (or disables) the optional actor
+// stage name normalization. See engine/normalize.go for the selection
+// rules. Disabled by default.
+func WithActorNameNormalization(enabled bool) Option {
+	return func(e *Engine) {
+		e.normalizeActorName = enabled
+	}
+}

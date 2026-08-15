@@ -84,6 +84,16 @@ func (e *Engine) searchActor(keyword string, provider mt.Provider, fallback bool
 		results []*model.ActorSearchResult
 		errors  []error
 	)
+	// Optional actor name normalization for all search results
+	// (provider results and DB fallback results alike).
+	defer func() {
+		if !e.normalizeActorName {
+			return
+		}
+		for _, result := range results {
+			e.normalizeActorSearchResult(result)
+		}
+	}()
 	for _, name := range names {
 		innerResults, innerErr := innerSearch(name)
 		if innerErr != nil &&
@@ -166,6 +176,15 @@ func (e *Engine) getActorInfoWithCallback(provider mt.ActorProvider, id string, 
 			if gInfo, gErr := e.MustGetActorProviderByName(gfriends.Name).GetActorInfoByID(info.Name); gErr == nil && len(gInfo.Images) > 0 {
 				info.Images = append(gInfo.Images, info.Images...)
 			}
+		}
+	}()
+	// Optional actor name normalization. Registered after (and therefore
+	// executed before) the gfriends image injection above, so that the
+	// injection looks up images with the normalized canonical name. DB
+	// auto-save still persists the original provider data.
+	defer func() {
+		if err == nil {
+			e.normalizeActorInfo(info)
 		}
 	}()
 	// Query DB first (by id).

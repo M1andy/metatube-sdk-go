@@ -25,8 +25,9 @@ var Config = &struct {
 	DSN   string
 
 	// engine config
-	RequestTimeout  time.Duration
-	FingerprintMode string
+	RequestTimeout         time.Duration
+	FingerprintMode        string
+	ActorNameNormalization bool
 
 	// database config
 	DBMaxIdleConns int
@@ -52,6 +53,7 @@ func init() {
 	flag.StringVar(&Config.DSN, "dsn", "", "Database Service Name")
 	flag.DurationVar(&Config.RequestTimeout, "request-timeout", engine.DefaultRequestTimeout, "Timeout per request")
 	flag.StringVar(&Config.FingerprintMode, "fingerprint-mode", "utls", "Browser fingerprint mode: utls, header, off")
+	flag.BoolVar(&Config.ActorNameNormalization, "actor-name-normalization", false, "Normalize actor names to canonical stage names")
 	flag.IntVar(&Config.DBMaxIdleConns, "db-max-idle-conns", 0, "Database max idle connections")
 	flag.IntVar(&Config.DBMaxOpenConns, "db-max-open-conns", 0, "Database max open connections")
 	flag.BoolVar(&Config.DBAutoMigrate, "db-auto-migrate", false, "Database auto migration")
@@ -85,6 +87,9 @@ func Router(names ...string) *gin.Engine {
 		Config.FingerprintMode = mode
 	}
 	opts = append(opts, engine.WithFingerprintMode(fingerprint.ParseMode(Config.FingerprintMode)))
+
+	// optional actor name normalization
+	opts = append(opts, engine.WithActorNameNormalization(Config.ActorNameNormalization))
 
 	// specify engine name
 	for _, name := range names {

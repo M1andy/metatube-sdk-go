@@ -87,6 +87,13 @@ type Fetcher interface {
 	Fetch(url string) (*http.Response, error)
 }
 
+type CanonicalNameResolver interface {
+	// ResolveCanonicalName resolves the given (format-normalized) stage
+	// name to its canonical form. ok reports whether the name is
+	// recognized as a canonical stage name by the provider.
+	ResolveCanonicalName(name string) (canonical string, ok bool)
+}
+
 type RequestTimeoutSetter interface {
 	// SetRequestTimeout sets timeout for HTTP requests.
 	SetRequestTimeout(timeout time.Duration)

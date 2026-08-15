@@ -30,6 +30,8 @@ type Engine struct {
 	fetcher *fetch.Fetcher
 	// Fingerprint mode (default: uTLS).
 	fingerprintMode fingerprint.Mode
+	// Optional actor stage name normalization (default: off).
+	normalizeActorName bool
 	// Engine Logger
 	logger *log.Logger
 	// Name:Config Case-Insensitive Map

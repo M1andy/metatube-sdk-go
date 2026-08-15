@@ -12,6 +12,7 @@ import (
 
 	"github.com/metatube-community/metatube-sdk-go/collection/maps"
 	"github.com/metatube-community/metatube-sdk-go/common/fetch"
+	"github.com/metatube-community/metatube-sdk-go/common/normalizer"
 	"github.com/metatube-community/metatube-sdk-go/common/singledo"
 	"github.com/metatube-community/metatube-sdk-go/model"
 	"github.com/metatube-community/metatube-sdk-go/provider"
@@ -19,8 +20,9 @@ import (
 )
 
 var (
-	_ provider.ActorProvider = (*Gfriends)(nil)
-	_ provider.ActorSearcher = (*Gfriends)(nil)
+	_ provider.ActorProvider         = (*Gfriends)(nil)
+	_ provider.ActorSearcher         = (*Gfriends)(nil)
+	_ provider.CanonicalNameResolver = (*Gfriends)(nil)
 )
 
 const (
@@ -98,6 +100,17 @@ func (gf *Gfriends) SearchActor(keyword string) (results []*model.ActorSearchRes
 	return
 }
 
+// ResolveCanonicalName implements provider.CanonicalNameResolver.
+// The gfriends database is keyed by canonical Japanese stage names,
+// so an exact match is by definition the canonical form of the name.
+func (gf *Gfriends) ResolveCanonicalName(name string) (string, bool) {
+	// lazy-update, same as query().
+	_fileTree.single.Do(func() (any, error) {
+		return nil, _fileTree.update()
+	})
+	return _fileTree.lookupName(name)
+}
+
 var (
 	_fileTree = newFileTree(2 * time.Hour)
 	_fetcher  = fetch.Default(nil)
@@ -142,6 +155,25 @@ func (ft *fileTree) query(s string) (images []string, err error) {
 	}
 	slices.Reverse(images) // descending
 	return
+}
+
+// lookupName reports the canonical stage name that s exactly matches
+// (after format normalization), if any. It never triggers a filetree
+// update, so it is safe to use on a manually populated fileTree.
+func (ft *fileTree) lookupName(s string) (string, bool) {
+	s = normalizer.NormalizeName(s)
+	if s == "" {
+		return "", false
+	}
+	for _, am := range ft.Content.Iterator() {
+		for n := range am.Iterator() {
+			key := n[:len(n)-len(path.Ext(n))]
+			if key == s || normalizer.NormalizeName(key) == s {
+				return key, true
+			}
+		}
+	}
+	return "", false
 }
 
 func (ft *fileTree) update() error {
