@@ -102,6 +102,7 @@ func TestActorNameNormalizationEndToEnd(t *testing.T) {
 		WithActorProviderConfig(gfriends.Name, mapConfig{"priority": "0"}),
 	)
 	require.NoError(t, e.DBAutoMigrate(true))
+	assert.True(t, e.IsActorNameNormalizationEnabled())
 
 	pid := providerid.ProviderID{Provider: fakeActorProviderName, ID: "123"}
 
@@ -140,4 +141,50 @@ func TestActorNameNormalizationDisabledEndToEnd(t *testing.T) {
 	info, err := e.GetActorInfoByProviderID(pid, false)
 	require.NoError(t, err)
 	assert.Equal(t, "★ Test Name One ★", info.Name)
+}
+
+// Exported Normalize* methods back the per-request
+// is_actor_name_normalization query parameter: they normalize
+// regardless of the engine-wide flag, which stays off here.
+func TestNormalizeExportedMethodsIgnoreEngineFlag(t *testing.T) {
+	db, err := database.Open(&database.Config{
+		DSN:                  "file::memory:?cache=shared",
+		DisableAutomaticPing: true,
+	})
+	require.NoError(t, err)
+
+	e := New(db,
+		WithActorProviderConfig(gfriends.Name, mapConfig{"priority": "0"}),
+	)
+	require.NoError(t, e.DBAutoMigrate(true))
+	assert.False(t, e.IsActorNameNormalizationEnabled())
+
+	// engine returns raw (unnormalized) provider data with the flag off.
+	pid := providerid.ProviderID{Provider: fakeActorProviderName, ID: "789"}
+	info, err := e.GetActorInfoByProviderID(pid, false)
+	require.NoError(t, err)
+	assert.Equal(t, "★ Test Name One ★", info.Name)
+
+	// exported info normalization applies despite the flag.
+	e.NormalizeActorInfo(info)
+	assert.Equal(t, fakeCanonicalName, info.Name)
+	assert.Equal(t, []string{"Test Name One"}, []string(info.Aliases))
+
+	// exported search-result normalization applies despite the flag.
+	result := &model.ActorSearchResult{
+		Name:    "★ Test Name One ★",
+		Aliases: []string{" 測試標準名Ｘ "},
+	}
+	e.NormalizeActorSearchResult(result)
+	assert.Equal(t, fakeCanonicalName, result.Name)
+	assert.Equal(t, []string{"Test Name One"}, []string(result.Aliases))
+
+	// idempotency: normalizing again changes nothing.
+	e.NormalizeActorSearchResult(result)
+	assert.Equal(t, fakeCanonicalName, result.Name)
+	assert.Equal(t, []string{"Test Name One"}, []string(result.Aliases))
+
+	// nil safety.
+	require.NotPanics(t, func() { e.NormalizeActorInfo(nil) })
+	require.NotPanics(t, func() { e.NormalizeActorSearchResult(nil) })
 }

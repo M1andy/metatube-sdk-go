@@ -78,16 +78,46 @@ func (e *Engine) actorNameResolvers() []mt.CanonicalNameResolver {
 // normalizeActorInfo normalizes info.Name/aliases in place.
 // It is a no-op unless actor name normalization is enabled.
 func (e *Engine) normalizeActorInfo(info *model.ActorInfo) {
-	if !e.normalizeActorName || info == nil {
+	if !e.normalizeActorName {
 		return
 	}
-	info.Name, info.Aliases = normalizeActorNameWith(e.actorNameResolvers(), info.Name, info.Aliases)
+	e.NormalizeActorInfo(info)
 }
 
 // normalizeActorSearchResult normalizes result.Name/aliases in place.
 // It is a no-op unless actor name normalization is enabled.
 func (e *Engine) normalizeActorSearchResult(result *model.ActorSearchResult) {
-	if !e.normalizeActorName || result == nil {
+	if !e.normalizeActorName {
+		return
+	}
+	e.NormalizeActorSearchResult(result)
+}
+
+// IsActorNameNormalizationEnabled reports whether the engine-wide
+// actor name normalization flag (-actor-name-normalization) is enabled.
+func (e *Engine) IsActorNameNormalizationEnabled() bool {
+	return e.normalizeActorName
+}
+
+// NormalizeActorInfo normalizes info.Name/aliases in place,
+// regardless of the engine-wide flag. It is safe for concurrent use
+// and idempotent (normalizing an already-normalized info is a no-op).
+// Callers (e.g. route handlers) use this to apply per-request
+// normalization via the is_actor_name_normalization query parameter.
+func (e *Engine) NormalizeActorInfo(info *model.ActorInfo) {
+	if info == nil {
+		return
+	}
+	info.Name, info.Aliases = normalizeActorNameWith(e.actorNameResolvers(), info.Name, info.Aliases)
+}
+
+// NormalizeActorSearchResult normalizes result.Name/aliases in place,
+// regardless of the engine-wide flag. It is safe for concurrent use
+// and idempotent (normalizing an already-normalized result is a no-op).
+// Callers (e.g. route handlers) use this to apply per-request
+// normalization via the is_actor_name_normalization query parameter.
+func (e *Engine) NormalizeActorSearchResult(result *model.ActorSearchResult) {
+	if result == nil {
 		return
 	}
 	result.Name, result.Aliases = normalizeActorNameWith(e.actorNameResolvers(), result.Name, result.Aliases)

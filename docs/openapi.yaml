@@ -72,6 +72,18 @@ components:
       schema:
         type: boolean
         default: true
+    ActorNameNormalization:
+      name: is_actor_name_normalization
+      in: query
+      required: false
+      description: >-
+        Per-request override for actor name normalization. When set to
+        true, name/aliases in the response are normalized to the
+        canonical stage name for this request; when false, normalization
+        is skipped. When omitted, the server-wide
+        -actor-name-normalization flag applies (default: off).
+      schema:
+        type: boolean
 
   schemas:
     HTTPError:
@@ -579,6 +591,7 @@ paths:
           schema:
             type: boolean
             default: true
+        - $ref: '#/components/parameters/ActorNameNormalization'
         - $ref: '#/components/parameters/Redirect'
       responses:
         '200':
@@ -616,6 +629,7 @@ paths:
         - $ref: '#/components/parameters/Provider'
         - $ref: '#/components/parameters/ID'
         - $ref: '#/components/parameters/Lazy'
+        - $ref: '#/components/parameters/ActorNameNormalization'
         - $ref: '#/components/parameters/Redirect'
       responses:
         '200':

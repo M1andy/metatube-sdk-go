@@ -229,6 +229,7 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1
 | `q` | string | 是 | — | 搜索关键词；**若为合法 URL 则直接按 URL 抓取演员信息** |
 | `provider` | string | 否 | —（搜索全部） | 指定数据源 |
 | `fallback` | bool | `true` | 开启数据库回退查询 |
+| `is_actor_name_normalization` | bool | 否 | —（跟随服务端配置） | 按请求覆盖艺名标准化开关（见[艺名标准化](#可选功能女优艺名标准化)） |
 
 > 关键词支持多名字：按 `、` `;` `,` `(` `)`（含全角）分隔后分别搜索。
 
@@ -262,6 +263,7 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1
 | 参数 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `lazy` | bool | `true` | `true` 时优先读数据库缓存（未命中再抓取）；`false` 时强制从数据源抓取 |
+| `is_actor_name_normalization` | bool | —（跟随服务端配置） | 按请求覆盖艺名标准化开关（见[艺名标准化](#可选功能女优艺名标准化)） |
 
 **响应示例**
 
@@ -490,6 +492,10 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1
 ## 可选功能：女优艺名标准化
 
 通过启动参数 `-actor-name-normalization`（或环境变量 `ACTOR_NAME_NORMALIZATION=1`）开启，**默认关闭**。开启后仅影响演员相关接口（`/v1/actors/search`、`/v1/actors/:provider/:id`）返回的 `name` 与 `aliases` 字段，数据库中保存的仍是数据源原始数据。
+
+### 按请求开启
+
+除服务端全局开关外，演员相关接口支持按请求覆盖标准化开关：携带查询参数 `is_actor_name_normalization=true` 时对该次请求启用标准化，`=false` 时禁用，未携带时跟随服务端全局配置。适用于服务端保持默认关闭、仅个别客户端（如 metatube-cli-rs）需要标准化的场景。
 
 ### 解决的问题
 
