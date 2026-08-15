@@ -1,0 +1,759 @@
+openapi: 3.1.0
+info:
+  title: MetaTube SDK Go API
+  description: |
+    RESTful API of MetaTube SDK Go — a movie/actor metadata scraper
+    service with 20+ website providers, image processing and text
+    translation.
+
+    All endpoints accept GET requests only. Query parameters are passed
+    via the URL. Any request may carry a `redirect` query parameter
+    (`?redirect=<provider>/<id>`) to receive a `307 Temporary Redirect`
+    to the item's official homepage instead of the normal response.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080
+    description: Local server (default port)
+tags:
+  - name: System
+    description: System information endpoints (no auth, no-store).
+  - name: Public
+    description: Public endpoints (no auth, CDN-cached).
+  - name: Actor
+    description: Actor metadata endpoints (auth required).
+  - name: Movie
+    description: Movie metadata endpoints (auth required).
+  - name: Review
+    description: Movie review endpoints (auth required).
+  - name: Database
+    description: Database endpoints (auth required).
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: >-
+        Set via the -token flag. Only required for private endpoints
+        (/v1/actors, /v1/movies, /v1/reviews, /v1/db).
+
+  parameters:
+    Redirect:
+      name: redirect
+      in: query
+      required: false
+      description: >-
+        Fetch the actor/movie info of `<provider>/<id>` and redirect
+        (307) to its homepage instead of returning the normal response.
+      schema:
+        type: string
+        example: javbus/ABP-123
+    Provider:
+      name: provider
+      in: path
+      required: true
+      description: Provider name (see GET /v1/providers).
+      schema:
+        type: string
+    ID:
+      name: id
+      in: path
+      required: true
+      description: Actor or movie ID within the provider.
+      schema:
+        type: string
+    Lazy:
+      name: lazy
+      in: query
+      required: false
+      description: >-
+        When true (default), read from the local database cache first
+        and only scrape on miss. When false, always scrape the provider.
+      schema:
+        type: boolean
+        default: true
+
+  schemas:
+    HTTPError:
+      type: object
+      properties:
+        code:
+          type: integer
+          description: HTTP status code.
+        message:
+          type: string
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          $ref: '#/components/schemas/HTTPError'
+
+    IndexInfo:
+      type: object
+      properties:
+        app:
+          type: string
+          example: metatube
+        version:
+          type: string
+          example: v1.0.0/unknown/unknown
+
+    ProviderList:
+      type: object
+      properties:
+        actor_providers:
+          type: object
+          additionalProperties:
+            type: string
+            description: Provider base URL.
+          example:
+            Gfriends: https://github.com/gfriends/gfriends
+        movie_providers:
+          type: object
+          additionalProperties:
+            type: string
+            description: Provider base URL.
+          example:
+            javbus: https://www.javbus.com/
+
+    TranslateResult:
+      type: object
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        translated_text:
+          type: string
+
+    DBVersion:
+      type: object
+      properties:
+        version:
+          type: integer
+
+    ActorSearchResult:
+      type: object
+      description: >-
+        Actor search result. When the optional actor name normalization
+        is enabled (server flag -actor-name-normalization), name/aliases
+        are normalized to the canonical stage name.
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        provider:
+          type: string
+        homepage:
+          type: string
+          format: uri
+        aliases:
+          type: array
+          items:
+            type: string
+        images:
+          type: array
+          items:
+            type: string
+            format: uri
+
+    ActorInfo:
+      allOf:
+        - $ref: '#/components/schemas/ActorSearchResult'
+        - type: object
+          properties:
+            summary:
+              type: string
+            hobby:
+              type: string
+            skill:
+              type: string
+            blood_type:
+              type: string
+            cup_size:
+              type: string
+            measurements:
+              type: string
+            nationality:
+              type: string
+            height:
+              type: integer
+              description: Height in centimeters.
+            birthday:
+              type: string
+              format: date
+              nullable: true
+            debut_date:
+              type: string
+              format: date
+              nullable: true
+
+    MovieSearchResult:
+      type: object
+      properties:
+        id:
+          type: string
+        number:
+          type: string
+          description: Serial number (e.g. ABP-123).
+        title:
+          type: string
+        provider:
+          type: string
+        homepage:
+          type: string
+          format: uri
+        thumb_url:
+          type: string
+          format: uri
+        cover_url:
+          type: string
+          format: uri
+        score:
+          type: number
+        actors:
+          type: array
+          items:
+            type: string
+        release_date:
+          type: string
+          format: date
+          nullable: true
+
+    MovieInfo:
+      allOf:
+        - $ref: '#/components/schemas/MovieSearchResult'
+        - type: object
+          properties:
+            summary:
+              type: string
+            director:
+              type: string
+            big_thumb_url:
+              type: string
+              format: uri
+            big_cover_url:
+              type: string
+              format: uri
+            preview_video_url:
+              type: string
+              format: uri
+            preview_video_hls_url:
+              type: string
+              format: uri
+            preview_images:
+              type: array
+              items:
+                type: string
+                format: uri
+            maker:
+              type: string
+            label:
+              type: string
+            series:
+              type: string
+            genres:
+              type: array
+              items:
+                type: string
+            runtime:
+              type: integer
+              description: Runtime in minutes.
+
+    MovieReviewDetail:
+      type: object
+      properties:
+        title:
+          type: string
+        author:
+          type: string
+        comment:
+          type: string
+        score:
+          type: number
+        date:
+          type: string
+          format: date
+          nullable: true
+
+  responses:
+    BadRequest:
+      description: Invalid parameters or URL.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Missing or invalid bearer token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Provider or info not found, or empty search results.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InternalError:
+      description: Provider scraping failure or internal error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+paths:
+  /:
+    get:
+      tags: [System]
+      summary: Service index
+      description: Returns app name and build version.
+      parameters:
+        - $ref: '#/components/parameters/Redirect'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/IndexInfo'
+              example:
+                data:
+                  app: metatube
+                  version: v1.0.0/unknown/unknown
+
+  /v1/modules:
+    get:
+      tags: [System]
+      summary: Build modules
+      description: Returns build module names (NOT wrapped in `data`).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  modules:
+                    type: array
+                    items:
+                      type: string
+              example:
+                modules: [metatube]
+
+  /v1/providers:
+    get:
+      tags: [System]
+      summary: List providers
+      description: Returns all registered actor/movie providers.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ProviderList'
+
+  /v1/translate:
+    get:
+      tags: [Public]
+      summary: Translate text
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          description: Source language.
+          schema:
+            type: string
+            default: auto
+        - name: to
+          in: query
+          required: true
+          description: Target language.
+          schema:
+            type: string
+        - name: engine
+          in: query
+          required: true
+          description: Translation engine.
+          schema:
+            type: string
+            enum: [baidu, deepl, google, googlefree, openai]
+        - name: baidu-app-id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Baidu engine credential.
+        - name: baidu-app-key
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Baidu engine credential.
+        - name: openai-api-key
+          in: query
+          required: false
+          schema:
+            type: string
+          description: OpenAI engine credential.
+        - name: openai-api-url
+          in: query
+          required: false
+          schema:
+            type: string
+          description: OpenAI compatible API base URL.
+        - name: openai-model
+          in: query
+          required: false
+          schema:
+            type: string
+          description: OpenAI model name.
+        - name: openai-prompt
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Custom translation prompt.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TranslateResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/images/{type}/{provider}/{id}:
+    parameters:
+      - name: type
+        in: path
+        required: true
+        description: Image type. Actors only support `primary`.
+        schema:
+          type: string
+          enum: [primary, thumb, backdrop]
+      - $ref: '#/components/parameters/Provider'
+      - $ref: '#/components/parameters/ID'
+      - $ref: '#/components/parameters/Redirect'
+    get:
+      tags: [Public]
+      summary: Get processed image
+      description: >-
+        Returns a JPEG image (not JSON). Actors only support the
+        `primary` type; `thumb`/`backdrop` are movie-only.
+      parameters:
+        - name: url
+          in: query
+          required: false
+          description: Fetch this image URL directly instead of by provider/id.
+          schema:
+            type: string
+            format: uri
+        - name: ratio
+          in: query
+          required: false
+          description: Crop aspect ratio. Primary images only.
+          schema:
+            type: number
+            default: -1
+        - name: pos
+          in: query
+          required: false
+          description: Face-detection crop position offset (-1 = auto).
+          schema:
+            type: number
+            default: -1
+        - name: auto
+          in: query
+          required: false
+          description: Enable auto-crop.
+          schema:
+            type: boolean
+            default: false
+        - name: badge
+          in: query
+          required: false
+          description: Text badge to draw on the image.
+          schema:
+            type: string
+        - name: quality
+          in: query
+          required: false
+          description: JPEG encode quality.
+          schema:
+            type: integer
+            default: 90
+      responses:
+        '200':
+          description: JPEG image data.
+          headers:
+            X-MetaTube-Image-Width:
+              schema:
+                type: integer
+              description: Image width in pixels.
+            X-MetaTube-Image-Height:
+              schema:
+                type: integer
+              description: Image height in pixels.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/db/version:
+    get:
+      tags: [Database]
+      summary: Database schema version
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DBVersion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/actors/search:
+    get:
+      tags: [Actor]
+      summary: Search actors
+      description: >-
+        Searches actor providers by keyword. If `q` is a valid URL,
+        fetches the actor info from that URL directly. When actor name
+        normalization is enabled on the server, returned name/aliases
+        are normalized to the canonical stage name.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: >-
+            Search keyword or actor URL. Multi-name keywords can be
+            separated by 、 ; , ( ) (full-width variants included).
+          schema:
+            type: string
+        - name: provider
+          in: query
+          required: false
+          description: Search a single provider. Omit to search all.
+          schema:
+            type: string
+        - name: fallback
+          in: query
+          required: false
+          description: Enable local database fallback search.
+          schema:
+            type: boolean
+            default: true
+        - $ref: '#/components/parameters/Redirect'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ActorSearchResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/actors/{provider}/{id}:
+    get:
+      tags: [Actor]
+      summary: Get actor info
+      description: >-
+        Returns the full actor info. For Japanese-language providers,
+        primary images from the gfriends database are prepended. When
+        actor name normalization is enabled on the server, name/aliases
+        are normalized to the canonical stage name.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/Lazy'
+        - $ref: '#/components/parameters/Redirect'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ActorInfo'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/movies/search:
+    get:
+      tags: [Movie]
+      summary: Search movies
+      description: >-
+        Searches movie providers by number/keyword. If `q` is a valid
+        URL, fetches the movie info from that URL directly. All-provider
+        results are sorted by number similarity x provider priority.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Movie number, keyword, or movie URL.
+          schema:
+            type: string
+        - name: provider
+          in: query
+          required: false
+          description: Search a single provider. Omit to search all.
+          schema:
+            type: string
+        - name: fallback
+          in: query
+          required: false
+          description: Enable local database fallback search.
+          schema:
+            type: boolean
+            default: true
+        - $ref: '#/components/parameters/Redirect'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MovieSearchResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/movies/{provider}/{id}:
+    get:
+      tags: [Movie]
+      summary: Get movie info
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/Lazy'
+        - $ref: '#/components/parameters/Redirect'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MovieInfo'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/reviews/{provider}/{id}:
+    get:
+      tags: [Review]
+      summary: Get movie reviews
+      description: Movie providers only; otherwise 400.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+        - $ref: '#/components/parameters/ID'
+        - name: homepage
+          in: query
+          required: false
+          description: Look up reviews by movie homepage URL instead of provider/id.
+          schema:
+            type: string
+            format: uri
+        - $ref: '#/components/parameters/Lazy'
+        - $ref: '#/components/parameters/Redirect'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MovieReviewDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'

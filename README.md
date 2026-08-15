@@ -13,6 +13,7 @@ Metadata Tube SDK in Golang.
 - [MetaTube SDK Go](#metatube-sdk-go)
     - [Contents](#contents)
     - [Features](#features)
+    - [API Documentation](#api-documentation)
     - [Installation](#installation)
     - [Credits](#credits)
     - [License](#license)
@@ -35,6 +36,15 @@ Metadata Tube SDK in Golang.
 - RESTful API
 - 20+ providers
 - Text translation
+- Optional actor stage name normalization
+    - Format cleanup (NFKC width unification, whitespace and decoration stripping)
+    - Canonical stage name selection backed by the [gfriends](https://github.com/gfriends/gfriends) database
+    - Enable with the `-actor-name-normalization` flag (or `ACTOR_NAME_NORMALIZATION=1`)
+
+## API Documentation
+
+- [docs/API.md](./docs/API.md) — full API reference (Chinese)
+- [docs/openapi.yaml](./docs/openapi.yaml) — OpenAPI 3.1 spec (importable into Swagger UI / Postman / Apifox)
 
 ## Installation
 
