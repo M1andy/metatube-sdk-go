@@ -167,26 +167,21 @@ func (e *Engine) getActorInfoWithCallback(provider mt.ActorProvider, id string, 
 			err = mt.ErrIncompleteMetadata
 		}
 	}()
-	if provider.Name() == gfriends.Name {
-		return provider.GetActorInfoByID(id)
-	}
 	defer func() {
-		// gfriends actor image injection for JAV actor providers.
-		if err == nil && info != nil && provider.Language() == language.Japanese {
+		if err != nil || info == nil {
+			return
+		}
+		e.normalizeActorInfo(info)
+		// Inject images after normalization, except for Gfriends itself.
+		if provider.Name() != gfriends.Name && provider.Language() == language.Japanese {
 			if gInfo, gErr := e.MustGetActorProviderByName(gfriends.Name).GetActorInfoByID(info.Name); gErr == nil && len(gInfo.Images) > 0 {
 				info.Images = append(gInfo.Images, info.Images...)
 			}
 		}
 	}()
-	// Optional actor name normalization. Registered after (and therefore
-	// executed before) the gfriends image injection above, so that the
-	// injection looks up images with the normalized canonical name. DB
-	// auto-save still persists the original provider data.
-	defer func() {
-		if err == nil {
-			e.normalizeActorInfo(info)
-		}
-	}()
+	if provider.Name() == gfriends.Name {
+		return provider.GetActorInfoByID(id)
+	}
 	// Query DB first (by id).
 	if lazy {
 		if info, err = e.getActorInfoFromDB(provider, id); err == nil && info.IsValid() {

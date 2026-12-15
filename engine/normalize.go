@@ -99,11 +99,7 @@ func (e *Engine) IsActorNameNormalizationEnabled() bool {
 	return e.normalizeActorName
 }
 
-// NormalizeActorInfo normalizes info.Name/aliases in place,
-// regardless of the engine-wide flag. It is safe for concurrent use
-// and idempotent (normalizing an already-normalized info is a no-op).
-// Callers (e.g. route handlers) use this to apply per-request
-// normalization via the is_actor_name_normalization query parameter.
+// NormalizeActorInfo normalizes the name and aliases in place regardless of the engine setting.
 func (e *Engine) NormalizeActorInfo(info *model.ActorInfo) {
 	if info == nil {
 		return
@@ -111,11 +107,7 @@ func (e *Engine) NormalizeActorInfo(info *model.ActorInfo) {
 	info.Name, info.Aliases = normalizeActorNameWith(e.actorNameResolvers(), info.Name, info.Aliases)
 }
 
-// NormalizeActorSearchResult normalizes result.Name/aliases in place,
-// regardless of the engine-wide flag. It is safe for concurrent use
-// and idempotent (normalizing an already-normalized result is a no-op).
-// Callers (e.g. route handlers) use this to apply per-request
-// normalization via the is_actor_name_normalization query parameter.
+// NormalizeActorSearchResult normalizes the name and aliases in place regardless of the engine setting.
 func (e *Engine) NormalizeActorSearchResult(result *model.ActorSearchResult) {
 	if result == nil {
 		return

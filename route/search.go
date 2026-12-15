@@ -25,15 +25,14 @@ type searchQuery struct {
 	IsActorNameNormalization *bool  `form:"is_actor_name_normalization"`
 }
 
-// shouldNormalizeActorNames resolves the per-request actor name
-// normalization decision: an explicit is_actor_name_normalization query
-// parameter overrides the engine-wide flag; when the parameter is
-// absent, the engine-wide flag (-actor-name-normalization) applies.
-func shouldNormalizeActorNames(app *engine.Engine, override *bool) bool {
-	if override != nil {
-		return *override
+// Apply the override before lookup, without changing the shared engine.
+func actorRequestEngine(app *engine.Engine, override *bool) *engine.Engine {
+	if override == nil || *override == app.IsActorNameNormalizationEnabled() {
+		return app
 	}
-	return app.IsActorNameNormalizationEnabled()
+	scoped := *app
+	engine.WithActorNameNormalization(*override)(&scoped)
+	return &scoped
 }
 
 func getSearch(app *engine.Engine, typ searchType) gin.HandlerFunc {
@@ -60,12 +59,13 @@ func getSearch(app *engine.Engine, typ searchType) gin.HandlerFunc {
 		)
 		switch typ {
 		case actorSearchType:
+			actors := actorRequestEngine(app, query.IsActorNameNormalization)
 			if isValidURL {
-				results, err = app.GetActorInfoByURL(query.Q, true /* always lazy */)
+				results, err = actors.GetActorInfoByURL(query.Q, true /* always lazy */)
 			} else if searchAll {
-				results, err = app.SearchActorAll(query.Q, query.Fallback)
+				results, err = actors.SearchActorAll(query.Q, query.Fallback)
 			} else {
-				results, err = app.SearchActor(query.Q, query.Provider, query.Fallback)
+				results, err = actors.SearchActor(query.Q, query.Provider, query.Fallback)
 			}
 		case movieSearchType:
 			if isValidURL {
@@ -102,14 +102,6 @@ func getSearch(app *engine.Engine, typ searchType) gin.HandlerFunc {
 		if resultsLength == 0 {
 			abortWithError(c, errors.FromCode(http.StatusNotFound))
 			return
-		}
-
-		// Per-request actor name normalization for actor searches.
-		if typ == actorSearchType &&
-			shouldNormalizeActorNames(app, query.IsActorNameNormalization) {
-			for _, result := range results.([]*model.ActorSearchResult) {
-				app.NormalizeActorSearchResult(result)
-			}
 		}
 
 		c.JSON(http.StatusOK, &responseMessage{Data: results})

@@ -7,7 +7,6 @@ import (
 
 	"github.com/metatube-community/metatube-sdk-go/engine"
 	"github.com/metatube-community/metatube-sdk-go/engine/providerid"
-	"github.com/metatube-community/metatube-sdk-go/model"
 )
 
 type infoType uint8
@@ -52,7 +51,8 @@ func getInfo(app *engine.Engine, typ infoType) gin.HandlerFunc {
 		)
 		switch typ {
 		case actorInfoType:
-			info, err = app.GetActorInfoByProviderID(uri.AsProviderID(), query.Lazy)
+			actors := actorRequestEngine(app, query.IsActorNameNormalization)
+			info, err = actors.GetActorInfoByProviderID(uri.AsProviderID(), query.Lazy)
 		case movieInfoType:
 			info, err = app.GetMovieInfoByProviderID(uri.AsProviderID(), query.Lazy)
 		default:
@@ -61,14 +61,6 @@ func getInfo(app *engine.Engine, typ infoType) gin.HandlerFunc {
 		if err != nil {
 			abortWithError(c, err)
 			return
-		}
-
-		// Per-request actor name normalization for actor info.
-		if typ == actorInfoType &&
-			shouldNormalizeActorNames(app, query.IsActorNameNormalization) {
-			if actorInfo, ok := info.(*model.ActorInfo); ok {
-				app.NormalizeActorInfo(actorInfo)
-			}
 		}
 
 		c.JSON(http.StatusOK, &responseMessage{Data: info})
