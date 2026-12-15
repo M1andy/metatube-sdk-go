@@ -18,6 +18,7 @@ MetaTube SDK Go 是一个元数据抓取服务，内置 20+ 个网站数据源�
   - [缓存策略](#缓存策略)
 - [端点详情](#端点详情)
   - [GET /](#get-)
+  - [GET /healthz](#get-healthz)
   - [GET /v1/modules](#get-v1modules)
   - [GET /v1/providers](#get-v1providers)
   - [GET /v1/translate](#get-v1translate)
@@ -45,7 +46,7 @@ MetaTube SDK Go 是一个元数据抓取服务，内置 20+ 个网站数据源�
 Authorization: Bearer <your-token>
 ```
 
-Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1/modules`、`/v1/providers`、`/v1/translate`、`/v1/images/*`）不需要认证。
+Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/healthz`、`/v1/modules`、`/v1/providers`、`/v1/translate`、`/v1/images/*`）不需要认证。
 
 ### 统一响应格式
 
@@ -76,14 +77,14 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1
 
 ### 全局重定向中间件
 
-任意请求都可以附带 `?redirect=<provider>/<id>` 查询参数，服务会抓取对应演员/影片的元数据，并以 `307 Temporary Redirect` 重定向到其官方主页。参数格式非法返回 `400`。
+任意请求都可以附带 `?redirect=<provider>:<id>` 查询参数，服务会抓取对应演员/影片的元数据，并以 `307 Temporary Redirect` 重定向到其官方主页。参数格式非法返回 `400`。
 
-示例：`GET /v1/movies/search?redirect=javbus/ABP-123` → `307` 跳转到该片主页。
+`GET /v1/movies/search?redirect=javbus:ABP-123` 会以 `307` 跳转到该片主页。
 
 ### 缓存策略
 
-- 系统组（`/v1/modules`、`/v1/providers`）：`Cache-Control: no-store`
-- 公开组（`/v1/translate`、`/v1/images/*`）：`Cache-Control: public, s-maxage=432000`（180 天，适合 CDN 缓存）
+- 系统组（`/healthz`、`/v1/modules`、`/v1/providers`）：`Cache-Control: no-store`
+- 公开组（`/v1/translate`、`/v1/images/*`）：`Cache-Control: public, s-maxage=15552000`（180 天，适合 CDN 缓存）
 - 私有组：默认无缓存头
 
 ---
@@ -100,9 +101,17 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1
 {
   "data": {
     "app": "metatube",
-    "version": "v1.0.0/unknown/unknown"
+    "version": "unknown"
   }
 }
+```
+
+### GET /healthz
+
+服务能响应 HTTP 请求时返回 `200 OK`，无需认证，响应头为 `Cache-Control: no-store`。此接口不检查数据库或外部数据源的可用性。
+
+```json
+{"data":{"status":"ok"}}
 ```
 
 ### GET /v1/modules
@@ -113,7 +122,7 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1
 
 ```json
 {
-  "modules": ["metatube"]
+  "modules": [{"Path": "github.com/gin-gonic/gin", "Version": "v1.12.0"}]
 }
 ```
 
@@ -121,7 +130,7 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1
 
 ### GET /v1/providers
 
-列出当前注册的全部数据源，无需认证，`no-store`。
+列出当前启用的数据源，无需认证，`no-store`。本分支默认注册 `FC2DB`，禁用 `DUGA`。
 
 **响应示例**
 
@@ -177,9 +186,9 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1
 
 获取图片（实时处理），无需认证，CDN 长缓存。`{type}` 取值：
 
-- `primary`：主图（演员仅支持此类型）
-- `thumb`：缩略图（仅影片）
-- `backdrop`：背景图（仅影片）
+- `primary`：主图
+- `thumb`：缩略图（演员数据源需指定 `url`）
+- `backdrop`：背景图（演员数据源需指定 `url`）
 
 **路径参数**
 
@@ -195,8 +204,8 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1
 | `url` | string | — | 直接指定图片 URL（跳过按 ID 取图） |
 | `ratio` | float | 各类型内置比例 | 裁剪比例，仅对 primary 类型生效 |
 | `pos` | float | `-1`（自动） | 人脸检测的裁剪位置偏移 |
-| `auto` | bool | `false` | 启用自动裁剪 |
-| `badge` | string | — | 在图片上叠加文字徽章 |
+| `auto` | bool | `false` | 指定 `url` 时启用自动裁剪 |
+| `badge` | string | — | 叠加到左上角的徽章图片 URL |
 | `quality` | int | `90` | JPEG 编码质量 |
 
 **响应**：`Content-Type: image/jpeg` 的原始图片数据（非 JSON），并附带响应头：
@@ -206,14 +215,14 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1
 
 ### GET /v1/db/version
 
-返回数据库版本（迁移版本号）。需要认证。
+返回 SQLite 或 PostgreSQL 的版本字符串。启用认证时需要令牌。
 
 **响应示例**
 
 ```json
 {
   "data": {
-    "version": 3
+    "version": "3.50.0"
   }
 }
 ```
@@ -372,7 +381,7 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1
 
 ### GET /v1/reviews/:provider/:id
 
-获取影片用户评论，仅支持实现了评论功能的数据源（非影片数据源返回 `400`）。需要认证。
+获取影片用户评论，支持 `KIN8` 等实现了评论功能的数据源。非影片数据源返回 `400`。启用认证时需要令牌。
 
 **路径参数**：`provider`（数据源名称）、`id`（影片 ID）
 
@@ -380,7 +389,7 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/v1
 
 | 参数 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `homepage` | string | — | 直接按影片主页 URL 查询（替代 provider/id） |
+| `homepage` | string | — | 按影片主页 URL 查询，忽略 `id` 的值，路径仍须指定有效的影片数据源 |
 | `lazy` | bool | `true` | 同上 |
 
 **响应示例**

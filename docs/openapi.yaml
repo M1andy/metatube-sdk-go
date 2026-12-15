@@ -1,383 +1,203 @@
-openapi: 3.1.0
+openapi: 3.1.1
 info:
-  title: MetaTube SDK Go API
-  description: |
-    RESTful API of MetaTube SDK Go — a movie/actor metadata scraper
-    service with 20+ website providers, image processing and text
-    translation.
-
-    All endpoints accept GET requests only. Query parameters are passed
-    via the URL. Any request may carry a `redirect` query parameter
-    (`?redirect=<provider>/<id>`) to receive a `307 Temporary Redirect`
-    to the item's official homepage instead of the normal response.
-  version: 1.0.0
+  title: MetaTube API
+  description: HTTP API served by `cmd/server`.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+  version: v1
 servers:
   - url: http://localhost:8080
-    description: Local server (default port)
-tags:
-  - name: System
-    description: System information endpoints (no auth, no-store).
-  - name: Public
-    description: Public endpoints (no auth, CDN-cached).
-  - name: Actor
-    description: Actor metadata endpoints (auth required).
-  - name: Movie
-    description: Movie metadata endpoints (auth required).
-  - name: Review
-    description: Movie review endpoints (auth required).
-  - name: Database
-    description: Database endpoints (auth required).
-
-components:
-  securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      description: >-
-        Set via the -token flag. Only required for private endpoints
-        (/v1/actors, /v1/movies, /v1/reviews, /v1/db).
-
-  parameters:
-    Redirect:
-      name: redirect
-      in: query
-      required: false
-      description: >-
-        Fetch the actor/movie info of `<provider>/<id>` and redirect
-        (307) to its homepage instead of returning the normal response.
-      schema:
-        type: string
-        example: javbus/ABP-123
-    Provider:
-      name: provider
-      in: path
-      required: true
-      description: Provider name (see GET /v1/providers).
-      schema:
-        type: string
-    ID:
-      name: id
-      in: path
-      required: true
-      description: Actor or movie ID within the provider.
-      schema:
-        type: string
-    Lazy:
-      name: lazy
-      in: query
-      required: false
-      description: >-
-        When true (default), read from the local database cache first
-        and only scrape on miss. When false, always scrape the provider.
-      schema:
-        type: boolean
-        default: true
-    ActorNameNormalization:
-      name: is_actor_name_normalization
-      in: query
-      required: false
-      description: >-
-        Per-request override for actor name normalization. When set to
-        true, name/aliases in the response are normalized to the
-        canonical stage name for this request; when false, normalization
-        is skipped. When omitted, the server-wide
-        -actor-name-normalization flag applies (default: off).
-      schema:
-        type: boolean
-
-  schemas:
-    HTTPError:
-      type: object
-      properties:
-        code:
-          type: integer
-          description: HTTP status code.
-        message:
-          type: string
-    ErrorResponse:
-      type: object
-      properties:
-        error:
-          $ref: '#/components/schemas/HTTPError'
-
-    IndexInfo:
-      type: object
-      properties:
-        app:
-          type: string
-          example: metatube
-        version:
-          type: string
-          example: v1.0.0/unknown/unknown
-
-    ProviderList:
-      type: object
-      properties:
-        actor_providers:
-          type: object
-          additionalProperties:
-            type: string
-            description: Provider base URL.
-          example:
-            Gfriends: https://github.com/gfriends/gfriends
-        movie_providers:
-          type: object
-          additionalProperties:
-            type: string
-            description: Provider base URL.
-          example:
-            javbus: https://www.javbus.com/
-
-    TranslateResult:
-      type: object
-      properties:
-        from:
-          type: string
-        to:
-          type: string
-        translated_text:
-          type: string
-
-    DBVersion:
-      type: object
-      properties:
-        version:
-          type: integer
-
-    ActorSearchResult:
-      type: object
-      description: >-
-        Actor search result. When the optional actor name normalization
-        is enabled (server flag -actor-name-normalization), name/aliases
-        are normalized to the canonical stage name.
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        provider:
-          type: string
-        homepage:
-          type: string
-          format: uri
-        aliases:
-          type: array
-          items:
-            type: string
-        images:
-          type: array
-          items:
-            type: string
-            format: uri
-
-    ActorInfo:
-      allOf:
-        - $ref: '#/components/schemas/ActorSearchResult'
-        - type: object
-          properties:
-            summary:
-              type: string
-            hobby:
-              type: string
-            skill:
-              type: string
-            blood_type:
-              type: string
-            cup_size:
-              type: string
-            measurements:
-              type: string
-            nationality:
-              type: string
-            height:
-              type: integer
-              description: Height in centimeters.
-            birthday:
-              type: string
-              format: date
-              nullable: true
-            debut_date:
-              type: string
-              format: date
-              nullable: true
-
-    MovieSearchResult:
-      type: object
-      properties:
-        id:
-          type: string
-        number:
-          type: string
-          description: Serial number (e.g. ABP-123).
-        title:
-          type: string
-        provider:
-          type: string
-        homepage:
-          type: string
-          format: uri
-        thumb_url:
-          type: string
-          format: uri
-        cover_url:
-          type: string
-          format: uri
-        score:
-          type: number
-        actors:
-          type: array
-          items:
-            type: string
-        release_date:
-          type: string
-          format: date
-          nullable: true
-
-    MovieInfo:
-      allOf:
-        - $ref: '#/components/schemas/MovieSearchResult'
-        - type: object
-          properties:
-            summary:
-              type: string
-            director:
-              type: string
-            big_thumb_url:
-              type: string
-              format: uri
-            big_cover_url:
-              type: string
-              format: uri
-            preview_video_url:
-              type: string
-              format: uri
-            preview_video_hls_url:
-              type: string
-              format: uri
-            preview_images:
-              type: array
-              items:
-                type: string
-                format: uri
-            maker:
-              type: string
-            label:
-              type: string
-            series:
-              type: string
-            genres:
-              type: array
-              items:
-                type: string
-            runtime:
-              type: integer
-              description: Runtime in minutes.
-
-    MovieReviewDetail:
-      type: object
-      properties:
-        title:
-          type: string
-        author:
-          type: string
-        comment:
-          type: string
-        score:
-          type: number
-        date:
-          type: string
-          format: date
-          nullable: true
-
-  responses:
-    BadRequest:
-      description: Invalid parameters or URL.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    Unauthorized:
-      description: Missing or invalid bearer token.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    NotFound:
-      description: Provider or info not found, or empty search results.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-    InternalError:
-      description: Provider scraping failure or internal error.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
-
 paths:
   /:
     get:
       tags: [System]
-      summary: Service index
-      description: Returns app name and build version.
+      operationId: getIndex
+      summary: Get the app name and version
+      description: With `redirect`, redirects to the actor or movie homepage instead.
       parameters:
-        - $ref: '#/components/parameters/Redirect'
+        - name: redirect
+          in: query
+          description: '`provider:id` pair; a trailing position suffix is ignored.'
+          schema:
+            type: string
+          example: FANZA:ssis00001
       responses:
         '200':
-          description: OK
+          description: App info.
           content:
             application/json:
               schema:
                 type: object
+                required: [data]
                 properties:
                   data:
-                    $ref: '#/components/schemas/IndexInfo'
-              example:
-                data:
-                  app: metatube
-                  version: v1.0.0/unknown/unknown
+                    type: object
+                    required: [app, version]
+                    properties:
+                      app:
+                        type: string
+                        examples: [metatube]
+                      version:
+                        type: string
+        '307':
+          description: Redirect to the actor or movie homepage.
+          headers:
+            Location:
+              schema:
+                type: string
+        default:
+          $ref: '#/components/responses/Error'
+
+  /healthz:
+    get:
+      tags: [System]
+      operationId: getHealth
+      summary: Check that the server is up
+      responses:
+        '200':
+          description: Server is healthy.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [status]
+                    properties:
+                      status:
+                        type: string
+                        const: ok
 
   /v1/modules:
     get:
       tags: [System]
-      summary: Build modules
-      description: Returns build module names (NOT wrapped in `data`).
+      operationId: getModules
+      summary: List the Go modules the server was built with
+      description: Not wrapped in the `data` envelope.
       responses:
         '200':
-          description: OK
+          description: Build dependencies.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
           content:
             application/json:
               schema:
                 type: object
+                required: [modules]
                 properties:
                   modules:
                     type: array
                     items:
-                      type: string
-              example:
-                modules: [metatube]
+                      $ref: '#/components/schemas/Module'
 
   /v1/providers:
     get:
       tags: [System]
-      summary: List providers
-      description: Returns all registered actor/movie providers.
+      operationId: getProviders
+      summary: List the registered providers
       responses:
         '200':
-          description: OK
+          description: Provider names mapped to their base URLs.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
           content:
             application/json:
               schema:
                 type: object
+                required: [data]
                 properties:
                   data:
-                    $ref: '#/components/schemas/ProviderList'
+                    type: object
+                    required: [actor_providers, movie_providers]
+                    properties:
+                      actor_providers:
+                        type: object
+                        additionalProperties:
+                          type: string
+                      movie_providers:
+                        type: object
+                        additionalProperties:
+                          type: string
+
+  /v1/images/primary/{provider}/{id}:
+    get:
+      tags: [Images]
+      operationId: getPrimaryImage
+      summary: Get a primary (poster) image
+      description: Crops to 2:3; without `url`, `ratio` and `pos` apply to movies only.
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/ImageURL'
+        - name: ratio
+          in: query
+          description: Crop aspect ratio (width / height); negative means 2:3.
+          schema:
+            type: number
+            format: double
+            default: -1
+        - $ref: '#/components/parameters/ImagePosition'
+        - $ref: '#/components/parameters/ImageAuto'
+        - $ref: '#/components/parameters/ImageBadge'
+        - $ref: '#/components/parameters/ImageQuality'
+      responses:
+        '200':
+          $ref: '#/components/responses/Image'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /v1/images/thumb/{provider}/{id}:
+    get:
+      tags: [Images]
+      operationId: getThumbImage
+      summary: Get a thumb image
+      description: Crops to 16:9; actor providers require `url`.
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/ImageURL'
+        - $ref: '#/components/parameters/ImagePosition'
+        - $ref: '#/components/parameters/ImageAuto'
+        - $ref: '#/components/parameters/ImageBadge'
+        - $ref: '#/components/parameters/ImageQuality'
+      responses:
+        '200':
+          $ref: '#/components/responses/Image'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /v1/images/backdrop/{provider}/{id}:
+    get:
+      tags: [Images]
+      operationId: getBackdropImage
+      summary: Get a backdrop image
+      description: Not cropped; actor providers require `url`.
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/ImageURL'
+        - $ref: '#/components/parameters/ImageBadge'
+        - $ref: '#/components/parameters/ImageQuality'
+      responses:
+        '200':
+          $ref: '#/components/responses/Image'
+        default:
+          $ref: '#/components/responses/Error'
 
   /v1/translate:
     get:
-      tags: [Public]
+      tags: [Translate]
+      operationId: translate
       summary: Translate text
+      description: Only the selected engine's credential parameters are read.
       parameters:
         - name: q
           in: query
@@ -386,7 +206,6 @@ paths:
             type: string
         - name: from
           in: query
-          required: false
           description: Source language.
           schema:
             type: string
@@ -400,374 +219,559 @@ paths:
         - name: engine
           in: query
           required: true
-          description: Translation engine.
+          description: Translation engine, matched case-insensitively.
           schema:
             type: string
             enum: [baidu, deepl, google, googlefree, openai]
         - name: baidu-app-id
           in: query
-          required: false
           schema:
             type: string
-          description: Baidu engine credential.
         - name: baidu-app-key
           in: query
-          required: false
           schema:
             type: string
-          description: Baidu engine credential.
+        - name: deepl-api-key
+          in: query
+          schema:
+            type: string
+        - name: deepl-api-url
+          in: query
+          description: Optional DeepL(X) API URL.
+          schema:
+            type: string
+        - name: google-api-key
+          in: query
+          schema:
+            type: string
+        - name: google-api-url
+          in: query
+          schema:
+            type: string
         - name: openai-api-key
           in: query
-          required: false
           schema:
             type: string
-          description: OpenAI engine credential.
         - name: openai-api-url
           in: query
-          required: false
           schema:
             type: string
-          description: OpenAI compatible API base URL.
         - name: openai-model
           in: query
-          required: false
           schema:
             type: string
-          description: OpenAI model name.
         - name: openai-prompt
           in: query
-          required: false
+          description: System prompt that replaces the built-in one.
           schema:
             type: string
-          description: Custom translation prompt.
       responses:
         '200':
-          description: OK
+          description: Translated text.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlPublic'
           content:
             application/json:
               schema:
                 type: object
+                required: [data]
                 properties:
                   data:
                     $ref: '#/components/schemas/TranslateResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /v1/images/{type}/{provider}/{id}:
-    parameters:
-      - name: type
-        in: path
-        required: true
-        description: Image type. Actors only support `primary`.
-        schema:
-          type: string
-          enum: [primary, thumb, backdrop]
-      - $ref: '#/components/parameters/Provider'
-      - $ref: '#/components/parameters/ID'
-      - $ref: '#/components/parameters/Redirect'
-    get:
-      tags: [Public]
-      summary: Get processed image
-      description: >-
-        Returns a JPEG image (not JSON). Actors only support the
-        `primary` type; `thumb`/`backdrop` are movie-only.
-      parameters:
-        - name: url
-          in: query
-          required: false
-          description: Fetch this image URL directly instead of by provider/id.
-          schema:
-            type: string
-            format: uri
-        - name: ratio
-          in: query
-          required: false
-          description: Crop aspect ratio. Primary images only.
-          schema:
-            type: number
-            default: -1
-        - name: pos
-          in: query
-          required: false
-          description: Face-detection crop position offset (-1 = auto).
-          schema:
-            type: number
-            default: -1
-        - name: auto
-          in: query
-          required: false
-          description: Enable auto-crop.
-          schema:
-            type: boolean
-            default: false
-        - name: badge
-          in: query
-          required: false
-          description: Text badge to draw on the image.
-          schema:
-            type: string
-        - name: quality
-          in: query
-          required: false
-          description: JPEG encode quality.
-          schema:
-            type: integer
-            default: 90
-      responses:
-        '200':
-          description: JPEG image data.
-          headers:
-            X-MetaTube-Image-Width:
-              schema:
-                type: integer
-              description: Image width in pixels.
-            X-MetaTube-Image-Height:
-              schema:
-                type: integer
-              description: Image height in pixels.
-          content:
-            image/jpeg:
-              schema:
-                type: string
-                format: binary
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
+        default:
+          $ref: '#/components/responses/Error'
 
   /v1/db/version:
     get:
       tags: [Database]
-      summary: Database schema version
+      operationId: getDBVersion
+      summary: Get the database version
       security:
+        - {}
         - bearerAuth: []
       responses:
         '200':
-          description: OK
+          description: Database server version.
           content:
             application/json:
               schema:
                 type: object
+                required: [data]
                 properties:
                   data:
-                    $ref: '#/components/schemas/DBVersion'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-
-  /v1/actors/search:
-    get:
-      tags: [Actor]
-      summary: Search actors
-      description: >-
-        Searches actor providers by keyword. If `q` is a valid URL,
-        fetches the actor info from that URL directly. When actor name
-        normalization is enabled on the server, returned name/aliases
-        are normalized to the canonical stage name.
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: q
-          in: query
-          required: true
-          description: >-
-            Search keyword or actor URL. Multi-name keywords can be
-            separated by 、 ; , ( ) (full-width variants included).
-          schema:
-            type: string
-        - name: provider
-          in: query
-          required: false
-          description: Search a single provider. Omit to search all.
-          schema:
-            type: string
-        - name: fallback
-          in: query
-          required: false
-          description: Enable local database fallback search.
-          schema:
-            type: boolean
-            default: true
-        - $ref: '#/components/parameters/ActorNameNormalization'
-        - $ref: '#/components/parameters/Redirect'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/ActorSearchResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
+                    type: object
+                    required: [version]
+                    properties:
+                      version:
+                        type: string
+        default:
+          $ref: '#/components/responses/Error'
 
   /v1/actors/{provider}/{id}:
     get:
-      tags: [Actor]
+      tags: [Actors]
+      operationId: getActorInfo
       summary: Get actor info
-      description: >-
-        Returns the full actor info. For Japanese-language providers,
-        primary images from the gfriends database are prepended. When
-        actor name normalization is enabled on the server, name/aliases
-        are normalized to the canonical stage name.
       security:
+        - {}
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/Provider'
         - $ref: '#/components/parameters/ID'
         - $ref: '#/components/parameters/Lazy'
         - $ref: '#/components/parameters/ActorNameNormalization'
-        - $ref: '#/components/parameters/Redirect'
       responses:
         '200':
-          description: OK
+          description: Actor info.
           content:
             application/json:
               schema:
                 type: object
+                required: [data]
                 properties:
                   data:
                     $ref: '#/components/schemas/ActorInfo'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
+        default:
+          $ref: '#/components/responses/Error'
 
-  /v1/movies/search:
+  /v1/actors/search:
     get:
-      tags: [Movie]
-      summary: Search movies
-      description: >-
-        Searches movie providers by number/keyword. If `q` is a valid
-        URL, fetches the movie info from that URL directly. All-provider
-        results are sorted by number similarity x provider priority.
+      tags: [Actors]
+      operationId: searchActor
+      summary: Search actors
       security:
+        - {}
         - bearerAuth: []
       parameters:
-        - name: q
-          in: query
-          required: true
-          description: Movie number, keyword, or movie URL.
-          schema:
-            type: string
-        - name: provider
-          in: query
-          required: false
-          description: Search a single provider. Omit to search all.
-          schema:
-            type: string
-        - name: fallback
-          in: query
-          required: false
-          description: Enable local database fallback search.
-          schema:
-            type: boolean
-            default: true
-        - $ref: '#/components/parameters/Redirect'
+        - $ref: '#/components/parameters/SearchQ'
+        - $ref: '#/components/parameters/SearchProvider'
+        - $ref: '#/components/parameters/SearchFallback'
+        - $ref: '#/components/parameters/ActorNameNormalization'
       responses:
         '200':
-          description: OK
+          description: Non-empty list of results.
           content:
             application/json:
               schema:
                 type: object
+                required: [data]
                 properties:
                   data:
                     type: array
+                    minItems: 1
                     items:
-                      $ref: '#/components/schemas/MovieSearchResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
+                      $ref: '#/components/schemas/ActorSearchResult'
+        default:
+          $ref: '#/components/responses/Error'
 
   /v1/movies/{provider}/{id}:
     get:
-      tags: [Movie]
+      tags: [Movies]
+      operationId: getMovieInfo
       summary: Get movie info
       security:
+        - {}
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/Provider'
         - $ref: '#/components/parameters/ID'
         - $ref: '#/components/parameters/Lazy'
-        - $ref: '#/components/parameters/Redirect'
       responses:
         '200':
-          description: OK
+          description: Movie info.
           content:
             application/json:
               schema:
                 type: object
+                required: [data]
                 properties:
                   data:
                     $ref: '#/components/schemas/MovieInfo'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /v1/movies/search:
+    get:
+      tags: [Movies]
+      operationId: searchMovie
+      summary: Search movies
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SearchQ'
+        - $ref: '#/components/parameters/SearchProvider'
+        - $ref: '#/components/parameters/SearchFallback'
+      responses:
+        '200':
+          description: Non-empty list of results.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    minItems: 1
+                    items:
+                      $ref: '#/components/schemas/MovieSearchResult'
+        default:
+          $ref: '#/components/responses/Error'
 
   /v1/reviews/{provider}/{id}:
     get:
-      tags: [Review]
+      tags: [Reviews]
+      operationId: getMovieReviews
       summary: Get movie reviews
-      description: Movie providers only; otherwise 400.
+      description: '`provider` must be a movie provider; with `homepage`, `id` is ignored.'
       security:
+        - {}
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/Provider'
         - $ref: '#/components/parameters/ID'
         - name: homepage
           in: query
-          required: false
-          description: Look up reviews by movie homepage URL instead of provider/id.
+          description: Movie page URL to fetch reviews from.
           schema:
             type: string
-            format: uri
         - $ref: '#/components/parameters/Lazy'
-        - $ref: '#/components/parameters/Redirect'
       responses:
         '200':
-          description: OK
+          description: Reviews, or `null` if none.
           content:
             application/json:
               schema:
                 type: object
+                required: [data]
                 properties:
                   data:
-                    type: array
+                    type: [array, 'null']
                     items:
                       $ref: '#/components/schemas/MovieReviewDetail'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
+        default:
+          $ref: '#/components/responses/Error'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Required only when the server is started with a token.
+
+  headers:
+    CacheControlNoStore:
+      schema:
+        type: string
+        enum: [no-store]
+    CacheControlPublic:
+      schema:
+        type: string
+        enum: ['public, s-maxage=15552000']
+
+  parameters:
+    Provider:
+      name: provider
+      in: path
+      required: true
+      description: Provider name, case-insensitive.
+      schema:
+        type: string
+    ID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    Lazy:
+      name: lazy
+      in: query
+      description: Read from the database first.
+      schema:
+        type: boolean
+        default: true
+    ActorNameNormalization:
+      name: is_actor_name_normalization
+      in: query
+      description: Override actor name normalization for this request. Omit to use the server setting (default off).
+      schema:
+        type: boolean
+    SearchQ:
+      name: q
+      in: query
+      required: true
+      description: Keyword, or a URL to fetch as a single result.
+      schema:
+        type: string
+    SearchProvider:
+      name: provider
+      in: query
+      description: Search only this provider instead of all.
+      schema:
+        type: string
+    SearchFallback:
+      name: fallback
+      in: query
+      description: Also include matching results from the database.
+      schema:
+        type: boolean
+        default: true
+    ImageURL:
+      name: url
+      in: query
+      description: Image URL to use instead of the default image.
+      schema:
+        type: string
+    ImagePosition:
+      name: pos
+      in: query
+      description: Crop center from 0 to 1; negative means the default.
+      schema:
+        type: number
+        format: double
+        default: -1
+    ImageAuto:
+      name: auto
+      in: query
+      description: Detect faces to choose the crop position; only applies with `url`.
+      schema:
+        type: boolean
+        default: false
+    ImageBadge:
+      name: badge
+      in: query
+      description: URL of a badge image to overlay at the top-left corner.
+      schema:
+        type: string
+    ImageQuality:
+      name: quality
+      in: query
+      description: JPEG quality, clamped to 1-100.
+      schema:
+        type: integer
+        default: 90
+
+  responses:
+    Error:
+      description: Error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Image:
+      description: JPEG image.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlPublic'
+        X-MetaTube-Image-Width:
+          schema:
+            type: integer
+        X-MetaTube-Image-Height:
+          schema:
+            type: integer
+      content:
+        image/jpeg: {}
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: integer
+              description: Same as the HTTP status code.
+            message:
+              type: string
+
+    Module:
+      type: object
+      description: Go `debug.Module`; empty fields are omitted.
+      properties:
+        Path:
+          type: string
+        Version:
+          type: string
+        Sum:
+          type: string
+        Replace:
+          $ref: '#/components/schemas/Module'
+
+    TranslateResult:
+      type: object
+      required: [from, to, translated_text]
+      properties:
+        from:
+          type: string
+          description: The `from` query parameter, not the detected language.
+        to:
+          type: string
+        translated_text:
+          type: string
+
+    Date:
+      type: string
+      format: date-time
+      description: Midnight UTC; zero time when unknown.
+      examples: ['2021-02-19T00:00:00Z']
+
+    StringArray:
+      type: [array, 'null']
+      items:
+        type: string
+
+    ActorSearchResult:
+      type: object
+      required: [id, name, provider, homepage, images]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        provider:
+          type: string
+        homepage:
+          type: string
+        aliases:
+          $ref: '#/components/schemas/StringArray'
+        images:
+          $ref: '#/components/schemas/StringArray'
+
+    ActorInfo:
+      type: object
+      required: [id, name, provider, homepage, summary, hobby, skill, blood_type, cup_size, measurements, nationality,
+                 height, aliases, images, birthday, debut_date]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        provider:
+          type: string
+        homepage:
+          type: string
+        summary:
+          type: string
+        hobby:
+          type: string
+        skill:
+          type: string
+        blood_type:
+          type: string
+        cup_size:
+          type: string
+        measurements:
+          type: string
+        nationality:
+          type: string
+        height:
+          type: integer
+          description: Centimeters.
+        aliases:
+          $ref: '#/components/schemas/StringArray'
+        images:
+          $ref: '#/components/schemas/StringArray'
+        birthday:
+          $ref: '#/components/schemas/Date'
+        debut_date:
+          $ref: '#/components/schemas/Date'
+
+    MovieSearchResult:
+      type: object
+      required: [id, number, title, provider, homepage, thumb_url, cover_url, score, release_date]
+      properties:
+        id:
+          type: string
+        number:
+          type: string
+        title:
+          type: string
+        provider:
+          type: string
+        homepage:
+          type: string
+        thumb_url:
+          type: string
+        cover_url:
+          type: string
+        score:
+          type: number
+          format: double
+        actors:
+          $ref: '#/components/schemas/StringArray'
+        release_date:
+          $ref: '#/components/schemas/Date'
+
+    MovieInfo:
+      type: object
+      required: [id, number, title, summary, provider, homepage, director, actors, thumb_url, big_thumb_url, cover_url,
+                 big_cover_url, preview_video_url, preview_video_hls_url, preview_images, maker, label, series, genres,
+                 score, runtime, release_date]
+      properties:
+        id:
+          type: string
+        number:
+          type: string
+        title:
+          type: string
+        summary:
+          type: string
+        provider:
+          type: string
+        homepage:
+          type: string
+        director:
+          type: string
+        actors:
+          $ref: '#/components/schemas/StringArray'
+        thumb_url:
+          type: string
+        big_thumb_url:
+          type: string
+        cover_url:
+          type: string
+        big_cover_url:
+          type: string
+        preview_video_url:
+          type: string
+        preview_video_hls_url:
+          type: string
+        preview_images:
+          $ref: '#/components/schemas/StringArray'
+        maker:
+          type: string
+        label:
+          type: string
+        series:
+          type: string
+        genres:
+          $ref: '#/components/schemas/StringArray'
+        score:
+          type: number
+          format: double
+        runtime:
+          type: integer
+          description: Minutes.
+        release_date:
+          $ref: '#/components/schemas/Date'
+
+    MovieReviewDetail:
+      type: object
+      required: [title, author, comment, score, date]
+      properties:
+        title:
+          type: string
+        author:
+          type: string
+        comment:
+          type: string
+        score:
+          type: number
+          format: double
+        date:
+          $ref: '#/components/schemas/Date'
