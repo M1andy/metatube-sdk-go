@@ -557,13 +557,19 @@ Token 错误或缺失时返回 `401 Unauthorized`。公开组接口（`/`、`/he
 | `-token` | `TOKEN` | —（不启用认证） | API 访问令牌 |
 | `-dsn` | `DSN` | —（SQLite） | 数据库连接串（支持 PostgreSQL） |
 | `-request-timeout` | `REQUEST_TIMEOUT` | `60s` | 单请求超时 |
-| `-fingerprint-mode` | `FINGERPRINT_MODE`（`MT_FINGERPRINT_MODE` 优先） | `utls` | 浏览器指纹模拟：`utls` / `header` / `off` |
+| `-fingerprint-mode` | `FINGERPRINT_MODE`（`MT_FINGERPRINT_MODE` 优先） | `utls` | `utls` 自动降级，`header` 使用 Go 标准传输并保留浏览器请求头，`off` 使用 Go 标准传输并关闭指纹模拟 |
 | `-actor-name-normalization` | `ACTOR_NAME_NORMALIZATION` | `false` | 开启女优艺名标准化（见上文） |
 | `-db-max-idle-conns` | `DB_MAX_IDLE_CONNS` | `0` | 数据库最大空闲连接数 |
 | `-db-max-open-conns` | `DB_MAX_OPEN_CONNS` | `0` | 数据库最大打开连接数 |
 | `-db-auto-migrate` | `DB_AUTO_MIGRATE` | `false`（SQLite 自动开启） | 自动迁移数据表结构 |
 | `-db-prepared-stmt` | `DB_PREPARED_STMT` | `false` | 启用预编译语句 |
 | `-version` | `VERSION` | `false` | 打印版本信息并退出 |
+
+### HTTP 传输
+
+默认的 `utls` 模式由 Go 的 `net/http` 处理 HTTP/1.1 和 HTTP/2。uTLS 握手失败时，客户端在发送 HTTP 请求前通过相同路径尝试一次 Go 标准 TLS 握手。证书校验失败、请求已取消或已收到 HTTP 响应时不会触发降级。HTTPS 代理和 SOCKS 代理由 Go 标准传输处理。
+
+要直接使用 Go 标准传输，可设置 `-fingerprint-mode off` 或在进程启动前设置 `MT_FINGERPRINT_MODE=off`。直接创建 provider 时也会读取该环境变量。SDK 可通过 `engine.WithFingerprintMode(fingerprint.ModeOff)` 单独配置某个引擎，显式配置优先于进程默认值。数据源自定义的传输仍然生效。
 
 ### 数据源级配置（环境变量）
 

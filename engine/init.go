@@ -5,7 +5,6 @@ import (
 	"os"
 
 	"github.com/metatube-community/metatube-sdk-go/common/fetch"
-	"github.com/metatube-community/metatube-sdk-go/common/fingerprint"
 	mt "github.com/metatube-community/metatube-sdk-go/provider"
 )
 
@@ -22,17 +21,14 @@ func (e *Engine) initLogger() {
 }
 
 func (e *Engine) initFetcher() {
-	cfg := &fetch.Config{Timeout: e.timeout}
-	if e.fingerprintMode == fingerprint.ModeOff {
-		cfg.Fingerprinter = nil // disable fingerprint
-	}
-	e.fetcher = fetch.Default(cfg)
+	e.fetcher = fetch.Default(&fetch.Config{Timeout: e.timeout, Fingerprinter: e.fingerprinter})
 }
 
 // initActorProviders initializes actor providers.
 func (e *Engine) initActorProviders() {
 	for name, factory := range mt.RangeActorFactory {
 		provider := factory()
+		mt.SetFingerprinter(provider, e.fingerprinter)
 
 		if s, ok := provider.(mt.RequestTimeoutSetter); ok {
 			s.SetRequestTimeout(e.timeout /* global timeout */)
@@ -61,6 +57,7 @@ func (e *Engine) initActorProviders() {
 func (e *Engine) initMovieProviders() {
 	for name, factory := range mt.RangeMovieFactory {
 		provider := factory()
+		mt.SetFingerprinter(provider, e.fingerprinter)
 
 		if s, ok := provider.(mt.RequestTimeoutSetter); ok {
 			s.SetRequestTimeout(e.timeout /* global timeout */)

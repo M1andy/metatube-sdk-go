@@ -7,6 +7,7 @@ import (
 
 	"golang.org/x/text/language"
 
+	"github.com/metatube-community/metatube-sdk-go/common/fingerprint"
 	"github.com/metatube-community/metatube-sdk-go/model"
 )
 
@@ -102,6 +103,20 @@ type RequestTimeoutSetter interface {
 type ProxySetter interface {
 	// SetProxy sets http or socks5 proxy for HTTP requests.
 	SetProxy(proxyURL string) error
+}
+
+// SetFingerprinter configures a provider's scraper and any separate resource client.
+func SetFingerprinter(p Provider, fp fingerprint.Fingerprinter) {
+	if s, ok := p.(interface {
+		SetFingerprinter(fingerprint.Fingerprinter)
+	}); ok {
+		s.SetFingerprinter(fp)
+	}
+	if f, ok := p.(interface {
+		SetFetchFingerprinter(fingerprint.Fingerprinter)
+	}); ok {
+		f.SetFetchFingerprinter(fp)
+	}
 }
 
 type Config interface {

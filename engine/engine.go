@@ -24,12 +24,11 @@ const (
 )
 
 type Engine struct {
-	db      *gorm.DB
-	name    string
-	timeout time.Duration
-	fetcher *fetch.Fetcher
-	// Fingerprint mode (default: uTLS).
-	fingerprintMode fingerprint.Mode
+	db            *gorm.DB
+	name          string
+	timeout       time.Duration
+	fetcher       *fetch.Fetcher
+	fingerprinter fingerprint.Fingerprinter
 	// Optional actor stage name normalization (default: off).
 	normalizeActorName bool
 	// Engine Logger
@@ -51,9 +50,10 @@ type Engine struct {
 
 func New(db *gorm.DB, opts ...Option) *Engine {
 	engine := &Engine{
-		db:      db,
-		name:    DefaultEngineName,
-		timeout: DefaultRequestTimeout,
+		db:            db,
+		name:          DefaultEngineName,
+		timeout:       DefaultRequestTimeout,
+		fingerprinter: fingerprint.DefaultFingerprinter,
 		// pre-initialize case-insensitive maps.
 		actorProviderConfigs: maps.NewCaseInsensitiveMap[mt.Config](),
 		movieProviderConfigs: maps.NewCaseInsensitiveMap[mt.Config](),

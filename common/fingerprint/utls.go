@@ -4,25 +4,19 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
+	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	utls "github.com/refraction-networking/utls"
 )
 
-// Importers: scraper/option.go (WithTransport), fetch/fetch.go (Default),
-// engine/init.go (initFetcher). Adds dependency: refraction-networking/utls.
-// No data files.
-
 var _ Fingerprinter = (*UTLSFingerprinter)(nil)
-
-func init() {
-	DefaultFingerprinter = NewUTLSFingerprinter()
-}
 
 // UTLSFingerprinter combines uTLS ClientHello spoofing with browser
 // header injection. This is the default fingerprint mode (ModeUTLS).
@@ -30,8 +24,8 @@ type UTLSFingerprinter struct {
 	headerFP      *HeaderFingerprinter
 	clientHelloID utls.ClientHelloID
 	skipVerify    bool
-	rotate        bool
-	browser       string
+	proxy         *url.URL
+	http1Only     bool
 	transport     http.RoundTripper
 }
 
@@ -44,7 +38,38 @@ func NewUTLSFingerprinter(opts ...Option) *UTLSFingerprinter {
 	for _, opt := range opts {
 		opt(f)
 	}
+	f.transport = f.newTransport()
 	return f
+}
+
+// Clone creates an independent connection pool with the given overrides.
+func (f *UTLSFingerprinter) Clone(opts ...Option) *UTLSFingerprinter {
+	clone := *f
+	header := *f.headerFP
+	clone.headerFP = &header
+	for _, opt := range opts {
+		opt(&clone)
+	}
+	clone.transport = clone.newTransport()
+	return &clone
+}
+
+// WithProxy selects a fixed proxy for this client.
+func WithProxy(proxy *url.URL) Option {
+	return func(v any) {
+		if f, ok := v.(*UTLSFingerprinter); ok {
+			f.proxy = proxy
+		}
+	}
+}
+
+// WithHTTP1Only restricts ALPN to HTTP/1.1 for incompatible origins.
+func WithHTTP1Only() Option {
+	return func(v any) {
+		if f, ok := v.(*UTLSFingerprinter); ok {
+			f.http1Only = true
+		}
+	}
 }
 
 // WithSkipVerify configures TLS skip verification.
@@ -69,169 +94,164 @@ func (f *UTLSFingerprinter) ApplyRequest(req *http.Request) error {
 	return f.headerFP.ApplyRequest(req)
 }
 
-// Transport returns a RoundTripper that uses uTLS for HTTPS connections
-// and respects HTTP_PROXY/HTTPS_PROXY for proxy support.
-func (f *UTLSFingerprinter) Transport() http.RoundTripper {
-	if f.transport != nil {
-		return f.transport
-	}
-	f.transport = &utlsRoundTripper{
-		clientHelloID: f.clientHelloID,
-		skipVerify:    f.skipVerify,
-	}
-	return f.transport
-}
+func (f *UTLSFingerprinter) Transport() http.RoundTripper { return f.transport }
 
 func (f *UTLSFingerprinter) Mode() Mode { return ModeUTLS }
 
-// utlsRoundTripper implements http.RoundTripper with uTLS TLS fingerprinting.
-type utlsRoundTripper struct {
-	clientHelloID utls.ClientHelloID
-	skipVerify    bool
+// Let net/http handle framing, connection reuse and HTTP/2 after the handshake.
+type utlsTransport struct {
+	standard, https *http.Transport
 }
 
-func (rt *utlsRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.URL.Scheme != "https" {
-		// For HTTP, use standard transport to handle redirects/proxy correctly.
-		return http.DefaultTransport.RoundTrip(req)
+func (f *UTLSFingerprinter) newTransport() *utlsTransport {
+	standard := http.DefaultTransport.(*http.Transport).Clone()
+	if f.proxy != nil {
+		standard.Proxy = http.ProxyURL(f.proxy)
 	}
+	if f.http1Only {
+		standard.Protocols = new(http.Protocols)
+		standard.Protocols.SetHTTP1(true)
+	}
+	https := standard.Clone()
+	https.Proxy = nil
+	https.ForceAttemptHTTP2 = !f.http1Only
+	https.DialTLSContext = f.dialTLS
+	return &utlsTransport{standard: standard, https: https}
+}
 
-	// Determine proxy from environment.
-	proxyURL, err := http.ProxyFromEnvironment(req)
+type proxyKey struct{}
+
+func (t *utlsTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme != "https" {
+		return t.standard.RoundTrip(req)
+	}
+	if t.standard.Proxy == nil {
+		return t.https.RoundTrip(req)
+	}
+	proxy, err := t.standard.Proxy(req)
+	if err != nil || (proxy != nil && proxy.Scheme != "http") {
+		return t.standard.RoundTrip(req)
+	}
+	if proxy != nil {
+		req = req.WithContext(context.WithValue(req.Context(), proxyKey{}, proxy))
+	}
+	return t.https.RoundTrip(req)
+}
+
+func (t *utlsTransport) CloseIdleConnections() {
+	t.https.CloseIdleConnections()
+	t.standard.CloseIdleConnections()
+}
+
+func (f *UTLSFingerprinter) dialTLS(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
 	}
-
-	// Retry chain: Chrome → NoALPN → Chrome → NoALPN
-	// H2/curve errors are intermittent; more attempts + delay helps.
-	helloIDs := []utls.ClientHelloID{
-		rt.clientHelloID,
-		utls.HelloRandomizedNoALPN,
-		rt.clientHelloID,
-		utls.HelloRandomizedNoALPN,
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	conn, err := dial(ctx, network, addr)
+	if err != nil {
+		return nil, err
 	}
-
-	var lastErr error
-	for i, helloID := range helloIDs {
-		if i > 0 {
-			// Small delay between retries to avoid proxy exhaustion.
-			select {
-			case <-req.Context().Done():
-				return nil, req.Context().Err()
-			default:
+	u := utls.UClient(conn, &utls.Config{ServerName: host, InsecureSkipVerify: f.skipVerify}, f.clientHelloID)
+	protos := []string{"h2", "http/1.1"}
+	if f.http1Only {
+		protos = []string{"http/1.1"}
+		err = u.BuildHandshakeState()
+		for _, ext := range u.Extensions {
+			if alpn, ok := ext.(*utls.ALPNExtension); ok {
+				alpn.AlpnProtocols = protos
 			}
 		}
-		resp, err := rt.roundTripSingle(req, proxyURL, helloID)
-		if err == nil {
-			return resp, nil
-		}
-		lastErr = err
-		// Only retry on H2-related errors (malformed HTTP response).
-		if !strings.Contains(err.Error(), "malformed HTTP response") &&
-			!strings.Contains(err.Error(), "unsupported curve") {
-			return nil, err
-		}
 	}
-	return nil, lastErr
-}
-
-// roundTripSingle performs one attempt with a specific ClientHelloID.
-func (rt *utlsRoundTripper) roundTripSingle(req *http.Request, proxyURL *url.URL, helloID utls.ClientHelloID) (*http.Response, error) {
-	// Establish connection (direct or via proxy CONNECT).
-	conn, err := rt.dial(req, proxyURL)
-	if err != nil {
+	if err == nil {
+		err = u.HandshakeContext(ctx)
+	}
+	if err == nil {
+		return &tlsConn{u}, nil
+	}
+	conn.Close()
+	var certErr *utls.CertificateVerificationError
+	if ctx.Err() != nil || errors.As(err, &certErr) {
 		return nil, err
 	}
 
-	// Perform uTLS handshake.
-	serverName := req.URL.Hostname()
-	uConn := utls.UClient(conn, &utls.Config{
-		ServerName:         serverName,
-		InsecureSkipVerify: rt.skipVerify,
-	}, helloID)
-	if err := uConn.Handshake(); err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("utls handshake to %s: %w", serverName, err)
-	}
-
-	return rt.doRequest(uConn, req)
-}
-
-func (rt *utlsRoundTripper) dial(req *http.Request, proxyURL *url.URL) (net.Conn, error) {
-	if proxyURL != nil {
-		return rt.connectViaProxy(proxyURL, req.URL.Host)
-	}
-	return rt.connectDirect(req.URL.Host)
-}
-
-func (rt *utlsRoundTripper) connectDirect(host string) (net.Conn, error) {
-	dialer := &net.Dialer{}
-	addr := host
-	if _, _, err := net.SplitHostPort(host); err != nil {
-		addr = net.JoinHostPort(host, "443")
-	}
-	return dialer.Dial("tcp", addr)
-}
-
-func (rt *utlsRoundTripper) connectViaProxy(proxyURL *url.URL, targetHost string) (net.Conn, error) {
-	dialer := &net.Dialer{}
-	proxyAddr := proxyURL.Host
-	if _, _, err := net.SplitHostPort(proxyAddr); err != nil {
-		port := proxyURL.Port()
-		if port == "" {
-			port = "80"
+	// Retry the handshake on the same route before net/http writes any request.
+	raw, fallbackErr := dial(ctx, network, addr)
+	if fallbackErr == nil {
+		c := tls.Client(raw, &tls.Config{
+			ServerName: host, InsecureSkipVerify: f.skipVerify,
+			NextProtos: protos,
+		})
+		if fallbackErr = c.HandshakeContext(ctx); fallbackErr == nil {
+			return c, nil
 		}
-		proxyAddr = net.JoinHostPort(proxyAddr, port)
+		raw.Close()
 	}
+	return nil, fmt.Errorf("uTLS: %w; Go TLS: %w", err, fallbackErr)
+}
 
-	conn, err := dialer.Dial("tcp", proxyAddr)
+// Go's HTTP transport checks this exact method signature to dispatch ALPN.
+type tlsConn struct{ *utls.UConn }
+
+func (c *tlsConn) ConnectionState() tls.ConnectionState {
+	s := c.UConn.ConnectionState()
+	return tls.ConnectionState{
+		Version: s.Version, HandshakeComplete: s.HandshakeComplete, DidResume: s.DidResume,
+		CipherSuite: s.CipherSuite, NegotiatedProtocol: s.NegotiatedProtocol,
+		NegotiatedProtocolIsMutual: s.NegotiatedProtocolIsMutual, ServerName: s.ServerName,
+		PeerCertificates: s.PeerCertificates, VerifiedChains: s.VerifiedChains,
+		SignedCertificateTimestamps: s.SignedCertificateTimestamps,
+		OCSPResponse:                s.OCSPResponse, TLSUnique: s.TLSUnique,
+	}
+}
+
+func dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := &net.Dialer{}
+	proxy, _ := ctx.Value(proxyKey{}).(*url.URL)
+	if proxy == nil {
+		return d.DialContext(ctx, network, addr)
+	}
+	port := proxy.Port()
+	if port == "" {
+		port = "80"
+	}
+	conn, err := d.DialContext(ctx, network, net.JoinHostPort(proxy.Hostname(), port))
 	if err != nil {
-		return nil, fmt.Errorf("dial proxy %s: %w", proxyAddr, err)
+		return nil, err
 	}
-
-	// Ensure target host has port.
-	target := targetHost
-	if _, _, err := net.SplitHostPort(target); err != nil {
-		target = net.JoinHostPort(target, "443")
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	req := &http.Request{
+		Method: http.MethodConnect, URL: &url.URL{Opaque: addr}, Host: addr,
+		Header: make(http.Header),
 	}
-
-	// Send CONNECT request.
-	connectReq := fmt.Sprintf("CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
-	if _, err := fmt.Fprint(conn, connectReq); err != nil {
+	if proxy.User != nil {
+		password, _ := proxy.User.Password()
+		auth := base64.StdEncoding.EncodeToString([]byte(proxy.User.Username() + ":" + password))
+		req.Header.Set("Proxy-Authorization", "Basic "+auth)
+	}
+	if err := req.Write(conn); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("proxy CONNECT write: %w", err)
+		return nil, fmt.Errorf("write CONNECT: %w", err)
 	}
-
-	// Read CONNECT response.
-	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	resp, err := http.ReadResponse(bufio.NewReader(conn), req)
 	if err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("proxy CONNECT read: %w", err)
+		return nil, fmt.Errorf("read CONNECT: %w", err)
 	}
-	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		conn.Close()
-		return nil, fmt.Errorf("proxy CONNECT %s: %s", target, resp.Status)
+		return nil, fmt.Errorf("proxy CONNECT: %s", resp.Status)
 	}
-
 	return conn, nil
-}
-
-// doRequest writes the HTTP request over the uTLS connection and reads the response.
-func (rt *utlsRoundTripper) doRequest(conn net.Conn, req *http.Request) (*http.Response, error) {
-	// Write the request.
-	if err := req.Write(conn); err != nil {
-		return nil, fmt.Errorf("write request: %w", err)
-	}
-
-	// Read the response.
-	return http.ReadResponse(bufio.NewReader(conn), req)
 }
 
 // ParseMode converts a string to a fingerprint Mode.
 func ParseMode(s string) Mode {
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "off", "none", "false", "disable", "disabled":
+	case "off", "none", "false", "disable", "disabled", "go", "http":
 		return ModeOff
 	case "header", "headers":
 		return ModeHeader
@@ -243,10 +263,3 @@ func ParseMode(s string) Mode {
 		return ModeUTLS
 	}
 }
-
-// Ensure unused imports are kept (needed by other files in the package).
-var (
-	_ = context.Background
-	_ = tls.Config{}
-	_ = io.Discard
-)

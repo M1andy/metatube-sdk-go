@@ -1,6 +1,7 @@
 package scraper
 
 import (
+	"net/http"
 	"net/url"
 	"time"
 
@@ -20,11 +21,13 @@ var (
 
 // Scraper implements the basic Provider interface.
 type Scraper struct {
-	name     string
-	baseURL  *url.URL
-	priority *atomic.Float64
-	language language.Tag
-	c        *colly.Collector
+	name            string
+	baseURL         *url.URL
+	priority        *atomic.Float64
+	language        language.Tag
+	c               *colly.Collector
+	fp              fingerprint.Fingerprinter
+	customTransport bool
 }
 
 // NewScraper returns a *Scraper that implements provider.Provider.
@@ -83,10 +86,44 @@ func (s *Scraper) NormalizeActorID(id string) string { return id /* AS IS */ }
 func (s *Scraper) ParseActorIDFromURL(string) (string, error) { panic("unimplemented") }
 
 // ClonedCollector returns cloned internal collector.
-func (s *Scraper) ClonedCollector() *colly.Collector { return s.c.Clone() }
+func (s *Scraper) ClonedCollector() *colly.Collector {
+	c := s.c.Clone()
+	// Colly clones share the backend but start with no callbacks.
+	if fp := s.fp; fp != nil {
+		c.OnRequest(func(r *colly.Request) {
+			req := &http.Request{Method: r.Method, URL: r.URL, Header: r.Headers.Clone()}
+			_ = fp.ApplyRequest(req)
+			*r.Headers = req.Header
+		})
+	}
+	return c
+}
+
+// SetFingerprinter applies the engine's policy before the first request.
+func (s *Scraper) SetFingerprinter(fp fingerprint.Fingerprinter) {
+	s.fp = fp
+	if s.customTransport {
+		return
+	}
+	if fp != nil && fp.Transport() != nil {
+		s.c.WithTransport(fp.Transport())
+	} else {
+		s.c.WithTransport(http.DefaultTransport.(*http.Transport).Clone())
+	}
+}
 
 // SetProxy sets http or socks5 proxy for HTTP requests.
-func (s *Scraper) SetProxy(proxyURL string) error { return s.c.SetProxy(proxyURL) }
+func (s *Scraper) SetProxy(proxyURL string) error {
+	if f, ok := s.fp.(*fingerprint.UTLSFingerprinter); ok && !s.customTransport {
+		u, err := url.Parse(proxyURL)
+		if err != nil {
+			return err
+		}
+		s.SetFingerprinter(f.Clone(fingerprint.WithProxy(u)))
+		return nil
+	}
+	return s.c.SetProxy(proxyURL)
+}
 
 // SetRequestTimeout sets timeout for HTTP requests.
 func (s *Scraper) SetRequestTimeout(timeout time.Duration) { s.c.SetRequestTimeout(timeout) }

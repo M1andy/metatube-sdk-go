@@ -52,7 +52,7 @@ func init() {
 	flag.StringVar(&Config.Token, "token", "", "Token to access server")
 	flag.StringVar(&Config.DSN, "dsn", "", "Database Service Name")
 	flag.DurationVar(&Config.RequestTimeout, "request-timeout", engine.DefaultRequestTimeout, "Timeout per request")
-	flag.StringVar(&Config.FingerprintMode, "fingerprint-mode", "utls", "Browser fingerprint mode: utls, header, off")
+	flag.StringVar(&Config.FingerprintMode, "fingerprint-mode", "utls", "HTTP transport: utls (Go TLS fallback), header (Go with browser headers), off (Go)")
 	flag.BoolVar(&Config.ActorNameNormalization, "actor-name-normalization", false, "Normalize actor names to canonical stage names")
 	flag.IntVar(&Config.DBMaxIdleConns, "db-max-idle-conns", 0, "Database max idle connections")
 	flag.IntVar(&Config.DBMaxOpenConns, "db-max-open-conns", 0, "Database max open connections")

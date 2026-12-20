@@ -23,6 +23,8 @@ import (
 
 	"github.com/metatube-community/metatube-sdk-go/collection/sets"
 	"github.com/metatube-community/metatube-sdk-go/common/comparer"
+	"github.com/metatube-community/metatube-sdk-go/common/fetch"
+	"github.com/metatube-community/metatube-sdk-go/common/fingerprint"
 	"github.com/metatube-community/metatube-sdk-go/common/js"
 	"github.com/metatube-community/metatube-sdk-go/common/number"
 	"github.com/metatube-community/metatube-sdk-go/common/parser"
@@ -72,14 +74,16 @@ var (
 
 type FANZA struct {
 	*scraper.Scraper
-	httpClient *http.Client
-	videoAPI   *graphql.Client
+	httpClient   *http.Client
+	videoAPI     *graphql.Client
+	imageFetcher *fetch.Fetcher
 }
 
 func New() *FANZA {
 	httpClient := &http.Client{}
 	return &FANZA{
-		httpClient: httpClient,
+		httpClient:   httpClient,
+		imageFetcher: fetch.Default(nil),
 		videoAPI: graphql.NewClient(
 			graphql.WithHTTPClient(httpClient),
 		),
@@ -95,6 +99,10 @@ func New() *FANZA {
 	}
 }
 
+func (fz *FANZA) SetFetchFingerprinter(fp fingerprint.Fingerprinter) {
+	fz.imageFetcher.SetFetchFingerprinter(fp)
+}
+
 func (fz *FANZA) SetRequestTimeout(timeout time.Duration) {
 	fz.httpClient.Timeout = timeout
 	fz.Scraper.SetRequestTimeout(timeout)
@@ -104,32 +112,30 @@ func (fz *FANZA) NormalizeMovieID(id string) string {
 	return strings.ToLower(id) /* FANZA uses lowercase ID */
 }
 
-func (fz *FANZA) getHomepagesByID(id string) []string {
-	homepages := []string{
-		fmt.Sprintf(movieMonoDVDURL, id),
-		fmt.Sprintf(movieDigitalAVURL, id),
-		fmt.Sprintf(movieDigitalAmateurURL, id),
-		fmt.Sprintf(movieDigitalAnimeURL, id),
-		fmt.Sprintf(movieMonoAnimeURL, id),
-		fmt.Sprintf(movieDigitalCinemaURL, id),
-	}
-	if regexp.MustCompile(`(?i)[a-z]+00\d{3,}`).MatchString(id) {
-		// might be digital av url, try it first.
-		homepages[0], homepages[1] = homepages[1], homepages[0]
-	}
-	return homepages
-}
-
-func (fz *FANZA) GetMovieInfoByID(id string) (info *model.MovieInfo, err error) {
-	for _, homepage := range fz.getHomepagesByID(id) {
-		if info, err = fz.GetMovieInfoByURL(homepage); errors.Is(err, ErrRegionNotAvailable) || err == nil && info.IsValid() {
-			return
+func (fz *FANZA) GetMovieInfoByID(id string) (*model.MovieInfo, error) {
+	var failure error
+	videoMissing := false
+	for _, candidate := range []string{
+		movieDigitalAVURL, movieMonoDVDURL, movieDigitalAmateurURL,
+		movieDigitalAnimeURL, movieMonoAnimeURL, movieDigitalCinemaURL,
+	} {
+		// Digital floors select different fields on the same ppvContent(id) lookup.
+		if videoMissing && IsVideoURL(candidate) {
+			continue
 		}
+		info, err := fz.GetMovieInfoByURL(fmt.Sprintf(candidate, id))
+		if IsVideoURL(candidate) && errors.Is(err, graphql.ErrNullResponse) {
+			videoMissing = true
+		}
+		if err == nil {
+			if info != nil && info.IsValid() {
+				return info, nil
+			}
+			err = provider.ErrIncompleteMetadata
+		}
+		failure = candidateError(failure, err)
 	}
-	if err != nil && err.Error() == http.StatusText(http.StatusNotFound) {
-		err = provider.ErrInfoNotFound
-	}
-	return
+	return nil, failure
 }
 
 func (fz *FANZA) ParseMovieIDFromURL(rawURL string) (id string, err error) {
@@ -722,13 +728,17 @@ func (fz *FANZA) sortMovieSearchResults(keyword string, results []*model.MovieSe
 	})
 }
 
-func (fz *FANZA) GetMovieReviewsByID(id string) (reviews []*model.MovieReviewDetail, err error) {
-	for _, homepage := range fz.getHomepagesByID(id) {
-		if reviews, err = fz.GetMovieReviewsByURL(homepage); errors.Is(err, ErrRegionNotAvailable) || err == nil && len(reviews) > 0 {
-			return
+func (fz *FANZA) GetMovieReviewsByID(id string) ([]*model.MovieReviewDetail, error) {
+	// All digital floors use the same reviews query.
+	var failure error
+	for _, candidate := range []string{movieDigitalAVURL, movieMonoDVDURL, movieMonoAnimeURL} {
+		reviews, err := fz.GetMovieReviewsByURL(fmt.Sprintf(candidate, id))
+		if err == nil && len(reviews) > 0 {
+			return reviews, nil
 		}
+		failure = candidateError(failure, err)
 	}
-	return nil, provider.ErrInfoNotFound
+	return nil, failure
 }
 
 func (fz *FANZA) GetMovieReviewsByURL(rawURL string) (reviews []*model.MovieReviewDetail, err error) {
@@ -815,6 +825,20 @@ func (fz *FANZA) getMonoMovieReviewsByURL(rawURL string) (reviews []*model.Movie
 		err = vErr
 	}
 	return
+}
+
+// candidateError preserves a region restriction or the first non-missing error.
+func candidateError(previous, err error) error {
+	if errors.Is(err, ErrRegionNotAvailable) {
+		return ErrRegionNotAvailable
+	}
+	if previous != nil && !errors.Is(previous, provider.ErrInfoNotFound) {
+		return previous
+	}
+	if err == nil || errors.Is(err, graphql.ErrNullResponse) || err.Error() == http.StatusText(http.StatusNotFound) {
+		return provider.ErrInfoNotFound
+	}
+	return err
 }
 
 func parseActors(n *html.Node, texts *[]string) {
@@ -924,7 +948,7 @@ func (fz *FANZA) updateBigThumbURLFromPreviewImages(info *model.MovieInfo) {
 		return
 	}
 
-	if imcmp.Similar(info.ThumbURL, info.PreviewImages[0], nil) {
+	if imcmp.Similar(info.ThumbURL, info.PreviewImages[0], fz.imageFetcher) {
 		// populate the first preview image as a big thumb image.
 		info.BigThumbURL = info.PreviewImages[0]
 		info.PreviewImages = info.PreviewImages[1:]

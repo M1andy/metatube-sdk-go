@@ -1,6 +1,9 @@
 package fingerprint
 
-import "net/http"
+import (
+	"net/http"
+	"os"
+)
 
 // Mode represents the fingerprint simulation mode.
 type Mode string
@@ -33,7 +36,23 @@ type Fingerprinter interface {
 	Mode() Mode
 }
 
-// DefaultFingerprinter is the package-level default fingerprint instance.
-// It is initialized by the uTLS implementation (utls.go) to ModeUTLS.
-// Falls back to ModeHeader if uTLS initialization fails.
-var DefaultFingerprinter Fingerprinter
+// DefaultFingerprinter applies to providers constructed outside an engine.
+var DefaultFingerprinter = New(ParseMode(os.Getenv("MT_FINGERPRINT_MODE")))
+
+// New selects the fingerprint policy for one client or engine.
+func New(mode Mode) Fingerprinter {
+	switch mode {
+	case ModeOff:
+		return disabled{}
+	case ModeHeader:
+		return NewHeaderFingerprinter()
+	default:
+		return NewUTLSFingerprinter()
+	}
+}
+
+type disabled struct{}
+
+func (disabled) ApplyRequest(*http.Request) error { return nil }
+func (disabled) Transport() http.RoundTripper     { return nil }
+func (disabled) Mode() Mode                       { return ModeOff }

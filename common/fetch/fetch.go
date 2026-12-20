@@ -114,6 +114,13 @@ func Default(cfg *Config) *Fetcher {
 	return New(c.StandardClient(), cfg)
 }
 
+// SetFetchFingerprinter configures a provider's resource client before first use.
+func (f *Fetcher) SetFetchFingerprinter(fp fingerprint.Fingerprinter) {
+	cfg := *f.config
+	cfg.Fingerprinter = fp
+	*f = *Default(&cfg)
+}
+
 func (f *Fetcher) Fetch(url string) (resp *http.Response, err error) {
 	return f.Get(url)
 }

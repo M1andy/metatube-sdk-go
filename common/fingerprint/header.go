@@ -47,10 +47,9 @@ func (f *HeaderFingerprinter) ApplyRequest(req *http.Request) error {
 		req.Header.Set("User-Agent", random.UserAgent())
 	}
 
-	// Standard browser headers.
+	// Preserve provider preferences and let net/http negotiate gzip.
 	setIfNotEmpty(req.Header, "Accept", p.Accept)
 	setIfNotEmpty(req.Header, "Accept-Language", p.AcceptLanguage)
-	setIfNotEmpty(req.Header, "Accept-Encoding", p.AcceptEncoding)
 	setIfNotEmpty(req.Header, "Cache-Control", p.CacheControl)
 
 	// Client hints (Chromium-based browsers).
@@ -84,7 +83,7 @@ func (f *HeaderFingerprinter) Transport() http.RoundTripper { return nil }
 func (f *HeaderFingerprinter) Mode() Mode { return ModeHeader }
 
 func setIfNotEmpty(h http.Header, key, value string) {
-	if value != "" {
+	if value != "" && h.Get(key) == "" {
 		h.Set(key, value)
 	}
 }

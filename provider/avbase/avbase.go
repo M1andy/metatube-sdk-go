@@ -14,6 +14,7 @@ import (
 	"golang.org/x/text/language"
 
 	"github.com/metatube-community/metatube-sdk-go/common/fetch"
+	"github.com/metatube-community/metatube-sdk-go/common/fingerprint"
 	"github.com/metatube-community/metatube-sdk-go/common/number"
 	"github.com/metatube-community/metatube-sdk-go/common/parser"
 	"github.com/metatube-community/metatube-sdk-go/common/singledo"
@@ -53,7 +54,7 @@ type AVBase struct {
 }
 
 func New() *AVBase {
-	return &AVBase{
+	ab := &AVBase{
 		Fetcher: fetch.Default(&fetch.Config{SkipVerify: true}),
 		Scraper: scraper.NewDefaultScraper(
 			Name, baseURL, Priority, language.Japanese,
@@ -69,6 +70,19 @@ func New() *AVBase {
 			"pcolle":  pcolle.New(),
 		},
 	}
+	ab.SetFingerprinter(fingerprint.DefaultFingerprinter)
+	return ab
+}
+
+func (ab *AVBase) SetFingerprinter(fp fingerprint.Fingerprinter) {
+	for _, p := range ab.providers {
+		provider.SetFingerprinter(p, fp)
+	}
+	// AVBASE rejects HTTP/2 on the build ID and search endpoints.
+	if f, ok := fp.(*fingerprint.UTLSFingerprinter); ok {
+		fp = f.Clone(fingerprint.WithHTTP1Only())
+	}
+	ab.Scraper.SetFingerprinter(fp)
 }
 
 func (ab *AVBase) NormalizeMovieID(id string) string {

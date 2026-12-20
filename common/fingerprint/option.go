@@ -12,7 +12,7 @@ func WithProfileRotation(rotate bool) Option {
 		case *HeaderFingerprinter:
 			f.rotate = rotate
 		case *UTLSFingerprinter:
-			f.rotate = rotate
+			f.headerFP.rotate = rotate
 		}
 	}
 }
@@ -26,7 +26,7 @@ func WithBrowser(browser string) Option {
 		case *HeaderFingerprinter:
 			f.browser = browser
 		case *UTLSFingerprinter:
-			f.browser = browser
+			f.headerFP.browser = browser
 		}
 	}
 }

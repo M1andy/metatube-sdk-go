@@ -37,7 +37,7 @@ func WithMovieProviderConfig(name string, config mt.Config) Option {
 // Supported modes: "utls" (default), "header", "off".
 func WithFingerprintMode(mode fingerprint.Mode) Option {
 	return func(e *Engine) {
-		e.fingerprintMode = mode
+		e.fingerprinter = fingerprint.New(mode)
 	}
 }
 
